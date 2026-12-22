@@ -8,6 +8,7 @@ h1, h2 { line-height: 1.1; text-wrap: balance; }
 header { padding: 18px 28px 0; }
 h1 { font-size: 24px; }
 
+.stage, .trim { grid-row: 2; grid-column: 1; }
 .stage { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .stage:active { cursor: grabbing; }
 .stage canvas, .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -21,6 +22,12 @@ h1 { font-size: 24px; }
 .stage circle { fill: #e4472f; stroke: #fff; stroke-width: 4; }
 .tip { fill: #e4472f; stroke: #fff; stroke-width: 1.5; }
 
+/* The Trim tips sit over the bottom of the stage, so they take no room from the words. */
+.trim { position: relative; place-self: end center; display: flex; align-items: center; gap: 10px; padding: 0 28px 12px; }
+.trim[hidden] { display: none; }
+.trim button { flex: none; min-height: 48px; padding: 0 18px; border-radius: 24px; border: 2px solid #ffffff80; background: #10202f; }
+.trim [aria-pressed=true] { background: #ffb703; border-color: #ffb703; color: #10202f; text-decoration: underline; text-underline-offset: 4px; }
+
 /* Tall enough for the longest caption, so the paper does not jump about between Steps. */
 .caption { padding: 0 28px 18px; text-align: center; min-height: 150px; }
 .count { min-height: 1.45em; color: #ffcf5c; }
@@ -28,7 +35,9 @@ h2 { font-size: clamp(24px, 4vw, 42px); margin: 2px 0 8px; }
 .why { font-size: 20px; }
 
 .controls { display: flex; align-items: center; gap: 20px; padding: 0 28px 24px; }
-.play { flex: none; width: 76px; height: 76px; border-radius: 50%; background: #fff; color: #10202f; display: grid; place-items: center; padding: 0; }
+.play { flex: none; width: 76px; height: 76px; border-radius: 50%; background: #fff; color: #10202f; display: flex; justify-content: center; align-items: center; gap: 12px; padding: 0; }
+.play:has(span:not(:empty)) { width: 190px; border-radius: 38px; font-weight: 700; }
+.play span:empty { display: none; }
 .play svg { width: 34px; height: 34px; fill: currentColor; }
 .again { min-height: 56px; padding: 8px 18px; border-radius: 28px; box-shadow: inset 0 0 0 2px currentColor; line-height: 1.2; }
 .again:disabled { opacity: .45; cursor: default; }
@@ -53,17 +62,26 @@ input { flex: none; width: 26px; height: 26px; accent-color: #ffb703; }
   .controls { padding: 0 16px 14px; gap: 8px 12px; }
   .again { flex: 1; padding: 8px 12px; }
   label { flex: 1.2; line-height: 1.2; }
-  .timeline button { font-size: 13px; text-align: center; }
+  .timeline { gap: 3px; }
+  .timeline button { font-size: 12px; text-align: center; }
+  .trim { gap: 6px; padding: 0 16px 6px; font-size: 15px; line-height: 1.2; }
+  .trim button { padding: 0 9px; }
+  .play:has(span:not(:empty)) { width: 164px; }
+  /* Nothing comes after the Throw to pause before, and the wider button needs the room. */
+  .trim:not([hidden]) ~ .controls label { display: none; }
 }
 /* A phone on its side: paper on the left, everything else on the right. */
 @media (max-height: 500px) and (orientation: landscape) {
-  .theatre { grid-template: auto 1fr auto / 1fr 1.2fr; }
-  .stage { grid-area: 1 / 1 / 4 / 2; }
+  .theatre { grid-template: auto 1fr auto / 1fr 1.3fr; }
+  .stage, .trim { grid-area: 1 / 1 / 4 / 2; }
+  .trim { flex-wrap: wrap; justify-content: center; }
+  .trim p { flex-basis: 100%; text-align: center; }
   header, .caption, .controls { grid-column: 2; padding: 8px 16px; }
   .caption { min-height: 0; padding-block: 0; }
   h1 { font-size: 18px; }
   h2 { font-size: 22px; }
   .why { font-size: 17px; }
   .play { width: 60px; height: 60px; }
+  .timeline { gap: 3px; }
   .timeline button { font-size: 12px; text-align: center; }
 }

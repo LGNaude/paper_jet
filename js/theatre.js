@@ -1,6 +1,6 @@
 // The Theatre: plays a Jet's Steps on the stage, with captions, a play control and a timeline.
 {
-  const ICONS = { play: 'M6 3l15 9-15 9z', pause: 'M5 3h5v18H5zM14 3h5v18h-5z', startAgain: 'M12 5V1L6 6l6 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z' };
+  const ICONS = { play: 'M6 3l15 9-15 9z', pause: 'M5 3h5v18H5zM14 3h5v18h-5z', throwAgain: 'M12 5V1L6 6l6 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z' };
   const LOOK = 1; // seconds the paper holds still at the start of a Step, so the crease and arrow can be seen first
   const SLOW = 0.4; // how fast "Show me again" plays, against 1 for normal
   const SWING = 0.6; // seconds the camera takes to swing back after the Learner has spun or folded the paper
@@ -8,12 +8,25 @@
   const mix = (a, b, t) => a + (b - a) * t;
 
   const mixCamera = (from, to, k) => ({ yaw: mix(from.yaw, to.yaw, k), pitch: mix(from.pitch, to.pitch, k), fit: mix(from.fit, to.fit, k), at: from.at.map((v, i) => mix(v, to.at[i], k)) });
+  const PACES = { speeding: t => t * t, slowing: t => t * (2 - t) };
+
+  // How far forward a thrown Jet has flown.
+  function forwardAt(flight, progress) {
+    let from = { at: 0, forward: 0 };
+    for (const to of flight) {
+      if (progress <= to.at) return mix(from.forward, to.forward, PACES[to.pace]((progress - from.at) / (to.at - from.at)));
+      from = to;
+    }
+    return from.forward;
+  }
 
   // The camera settles before the Fold finishes, so the end of each Fold is seen from a still angle.
-  function cameraAt(jet, step, progress) {
-    const from = step ? jet.steps[step - 1].camera : jet.startCamera, to = jet.steps[step].camera;
-    const t = Math.min(1, progress * 1.6), k = t * t * (3 - 2 * t);
-    return mixCamera(from, to, k);
+  function cameraAt(jet, step, progress, settled) {
+    const from = step ? jet.steps[step - 1].camera : jet.startCamera, { camera: to, flight } = jet.steps[step];
+    const t = settled ? 1 : Math.min(1, flight ? progress / flight[0].at : progress * 1.6), k = t * t * (3 - 2 * t);
+    const camera = mixCamera(from, to, k);
+    if (flight) camera.at[1] -= forwardAt(flight, progress); // looking further back is the same as the Jet flying forward
+    return camera;
   }
 
   globalThis.theatre = function theatre(root, jet) {
@@ -24,26 +37,34 @@
       <header><h1></h1></header>
       <div class="stage"></div>
       <div class="caption" aria-live="polite" aria-atomic="true"><p class="count"></p><h2></h2><p class="why"></p></div>
+      <div class="trim" role="group"><p></p>${jet.steps[last].trim.map(() => '<button aria-pressed="false"></button>').join('')}</div>
       <div class="controls">
-        <button class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
+        <button class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span></span></button>
         <button class="again"></button>
         <div class="timeline" role="group">${jet.steps.map(() => '<button><i><b></b></i><span></span></button>').join('')}</div>
         <label><input type="checkbox" checked><span></span></label>
       </div>`;
     const $ = selector => root.querySelector(selector);
-    const play = $('.play'), again = $('.again'), pauses = $('input'), segments = [...root.querySelectorAll('.timeline button')];
+    const play = $('.play'), showAgain = $('.again'), pauses = $('input'), segments = [...root.querySelectorAll('.timeline button')];
     $('h1').textContent = text.name;
     $('.timeline').ariaLabel = words.timeline;
-    again.textContent = words.showAgain;
+    showAgain.textContent = words.showAgain;
     $('label span').textContent = words.pauseAfterStep;
     segments.forEach((s, i) => {
       s.ariaLabel = words.stepButton(i + 1, text.steps[i].does);
       s.querySelector('span').textContent = text.steps[i].short;
     });
+    const { trim } = jet.steps[last], tips = $('.trim'), tipButtons = [...tips.querySelectorAll('button')];
+    tips.ariaLabel = tips.querySelector('p').textContent = words.howDidItFly;
+    tipButtons.forEach((b, i) => {
+      b.textContent = words.trim[trim[i]].button;
+      b.onclick = () => { tip = tip === trim[i] ? null : trim[i]; paint(); };
+    });
     const draw = stage($('.stage'), { back: jet.back, picture: text.picture, no3d: words.no3d });
 
+    // again: this is a repeat Throw, so the camera is already in place.
     // ready: before the first Step, saying which paper to use. pressedPlay: until then, nothing moves.
-    let step = 0, progress = 0, playing = false, ready = true, pressedPlay = false, look = LOOK, frame, before, captioned;
+    let step = 0, progress = 0, playing = false, ready = true, pressedPlay = false, look = LOOK, tip = null, again = false, frame, before, captioned;
 
     // pace: 1, or SLOW while showing a Step again. held: while the Learner has hold of the paper, the stretch of the
     // Step they can fold, as progress. spin: how far they have spun it, in degrees. The camera swings from where it was
@@ -51,22 +72,26 @@
     let pace = 1, held = null, spin = { yaw: 0, pitch: 0 }, swungFrom, swing = 0;
 
     function camera() {
-      const good = cameraAt(jet, step, progress);
+      const good = cameraAt(jet, step, progress, again);
       const to = { ...good, yaw: good.yaw + spin.yaw, pitch: good.pitch + spin.pitch };
       return swing ? mixCamera(to, swungFrom, swing * swing * (3 - 2 * swing)) : to;
     }
 
     // angle: how far from the good angle to end up; not at all, unless showing the same Step again.
-    function goTo(n, angle = { yaw: 0, pitch: 0 }) {
-      swungFrom = camera(); step = n; progress = 0; look = LOOK; pace = 1; held = null;
+    function goTo(n, angle = { yaw: 0, pitch: 0 }, repeat = false) {
+      const turned = spin.yaw || spin.pitch || swing;
+      swungFrom = camera(); step = n; progress = 0; look = LOOK; pace = 1; held = null; tip = null; again = repeat;
       spin = angle;
-      swungFrom.yaw -= 360 * Math.round((swungFrom.yaw - cameraAt(jet, n, 0).yaw - spin.yaw) / 360); // the short way round
-      swing = pressedPlay ? 1 : 0;
+      swungFrom.yaw -= 360 * Math.round((swungFrom.yaw - cameraAt(jet, n, 0, again).yaw - spin.yaw) / 360); // the short way round
+      swing = turned && pressedPlay && !waitsForThrow() ? 1 : 0; // only a running loop can swing it back
     }
+
+    // With reduced motion on, reaching the Throw does not set it off; only "Throw it" does.
+    const waitsForThrow = () => step === last && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     function paint() {
       draw(foldModel(jet, step, progress), camera());
-      const caption = ready ? text.ready : text.steps[step];
+      const caption = ready ? text.ready : tip ? words.trim[tip] : text.steps[step];
       if (captioned !== caption) { // only when it changes, so screen readers say it once
         captioned = caption;
         $('.count').textContent = ready ? '' : words.stepCount(step + 1, jet.steps.length);
@@ -77,11 +102,15 @@
         s.querySelector('b').style.width = `${(i < step ? 1 : i > step ? 0 : progress) * 100}%`;
         if (i === step && !ready) s.setAttribute('aria-current', 'step'); else s.removeAttribute('aria-current');
       });
-      again.disabled = ready;
-      const does = playing ? 'pause' : step === last && progress === 1 ? 'startAgain' : 'play';
+      showAgain.disabled = ready;
+      showAgain.hidden = step === last; // "Throw again" does it there
+      tips.hidden = step !== last;
+      tipButtons.forEach((b, i) => { b.ariaPressed = tip === trim[i]; });
+      const does = playing ? 'pause' : step !== last || (progress > 0 && progress < 1) ? 'play' : progress ? 'throwAgain' : 'throwIt';
+      play.querySelector('span').textContent = step === last ? words[does] : '';
       if (play.ariaLabel !== words[does]) {
         play.ariaLabel = words[does];
-        play.querySelector('path').setAttribute('d', ICONS[does]);
+        play.querySelector('path').setAttribute('d', ICONS[does] ?? ICONS.play);
       }
     }
 
@@ -98,7 +127,7 @@
       if (look > 0) look -= passed; else progress += passed * pace / jet.steps[step].seconds;
       if (progress >= 1) {
         if (step === last || pauses.checked) { progress = 1; playing = false; }
-        else goTo(step + 1);
+        else { goTo(step + 1); playing = !waitsForThrow(); }
       }
       paint();
       if (playing) frame = requestAnimationFrame(tick);
@@ -116,6 +145,8 @@
       playing = true;
     }
 
+    function stop() { playing = false; cancelAnimationFrame(frame); }
+
     // The part of the Step the paper can be dragged through: all of it, or one way of a Fold that opens again.
     function stretch() {
       const { via } = jet.steps[step];
@@ -130,9 +161,9 @@
           ({ dot: draw.project(path[0]), path: whole[i].path.map(draw.project) }));
       },
       hold() {
-        cancelAnimationFrame(frame);
+        stop();
         swungFrom = camera(); swing = 1; // the view holds still, so the paper stays under the finger
-        held = stretch(); playing = ready = false; look = 0; pace = 1;
+        held = stretch(); ready = false; look = 0; pace = 1;
         paint();
       },
       fold(along) {
@@ -156,8 +187,10 @@
         });
       },
       spin(x, y) {
+        // The view of a flight is set so that all of it can be drawn; the Jet can be turned round once it has landed.
+        if (step === last && progress < 1) return;
         // Turn it from where it is seen now, which part-way through a swing is not yet where it was going.
-        const good = cameraAt(jet, step, progress), seen = camera();
+        const good = cameraAt(jet, step, progress, again), seen = camera();
         const yaw = seen.yaw + x * 0.4, pitch = Math.min(170, Math.max(0, seen.pitch - y * 0.4));
         spin = { yaw: yaw - good.yaw, pitch: pitch - good.pitch };
         swungFrom = { ...swungFrom, yaw, pitch };
@@ -166,17 +199,19 @@
     });
 
     function toggle() {
-      if (playing) { playing = false; cancelAnimationFrame(frame); }
+      if (playing) stop();
       else {
+        let hold = false;
         ready = false; pressedPlay = true;
-        if (progress === 1) goTo(step === last ? 0 : step + 1);
-        start();
+        if (progress === 1 && step === last) { goTo(last, undefined, true); look = 0; }
+        else if (progress === 1) { goTo(step + 1); hold = waitsForThrow(); }
+        if (!hold) start();
       }
       paint();
     }
 
     play.onclick = toggle;
-    again.onclick = () => {
+    showAgain.onclick = () => {
       pressedPlay = true;
       goTo(step, spin); // the Learner may have turned it to match their own sheet
       pace = SLOW;
@@ -185,7 +220,8 @@
     };
     segments.forEach((s, i) => s.onclick = () => {
       goTo(i); ready = false;
-      if (pressedPlay) start(); else cancelAnimationFrame(frame); // a Fold let go of may still be finishing
+      if (waitsForThrow() || !pressedPlay) stop(); // stop, as a Fold let go of may still be finishing
+      else start();
       paint();
     });
     addEventListener('keydown', e => {

@@ -24,4 +24,4 @@ Add a file name to run one of them. If the browser is not found, set `CHROME_PAT
 - `js/fold-model.js`: works out where the paper is
 - `js/stage.js`: draws it
 - `js/hands.js`: dragging the paper, to fold it or to spin it
-- `js/theatre.js`: play, pause, replay, timeline and captions
+- `js/theatre.js`: play, pause, replay, timeline, captions, the Throw and Trim tips
