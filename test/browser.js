@@ -63,13 +63,24 @@ async function openPage(url, { width = 1280, height = 800, flags = [] } = {}) {
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, text, windowsVirtualKeyCode });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
     };
+    // Down at the first point, through the rest, and up at the last, as fast as the browser will take them.
+    const drag = async (points, { touch = false, hold = false } = {}) => {
+      const [first, ...rest] = points;
+      const at = ([x, y], mouse, finger) => touch
+        ? send('Input.dispatchTouchEvent', { type: finger, touchPoints: finger === 'touchEnd' ? [] : [{ x, y }] })
+        : send('Input.dispatchMouseEvent', { type: mouse, x, y, button: 'left', buttons: 1, clickCount: 1 });
+      await at(first, 'mousePressed', 'touchStart');
+      for (const point of rest) await at(point, 'mouseMoved', 'touchMove');
+      const drop = () => at(points.at(-1), 'mouseReleased', 'touchEnd');
+      return hold ? drop : drop();
+    };
     const screenshot = async () => (await send('Page.captureScreenshot')).data;
 
     for (const domain of ['Runtime', 'Page', 'Network']) await send(`${domain}.enable`);
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 });
     await send('Page.navigate', { url });
     await until(() => run(`location.href !== 'about:blank' && document.readyState === 'complete'`), 'the page');
-    return { run, press, screenshot, close, errors, requests };
+    return { run, press, drag, screenshot, close, errors, requests };
   } catch (error) { await close(); throw error; }
 }
 

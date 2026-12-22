@@ -18,6 +18,11 @@ async function withPage(options, check) {
     announced: () => page.run(`document.querySelector('[aria-live]').innerText`),
     togglePause: () => page.run(`document.querySelector('input[type=checkbox]').click()`),
     untilPaused: () => until(async () => !(await page.run(`!!${button('Pause')}`)), 'the pause after a Step', 15000),
+    // The red dots to take hold of and the arrows showing where each one goes, in the order they are drawn.
+    dots: () => page.run(`[...document.querySelectorAll('.stage circle')].map(c => { const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })`),
+    arrows: () => page.run(`(() => { const { x, y } = document.querySelector('.stage').getBoundingClientRect();
+      return [...document.querySelectorAll('.arrow:not(.under)')].map(a => [...a.points].map(p => [p.x + x, p.y + y])); })()`),
+    folded: step => page.run(`parseFloat(document.querySelectorAll('.timeline b')[${step - 1}].style.width) / 100`),
   };
   try {
     await check(learner);
@@ -102,6 +107,102 @@ test('the timeline jumps to a Step and shows progress', () => withPage({}, async
   assert.match(await page.announced(), /Step 5 of 6/);
   await page.untilPaused();
   assert.deepEqual((await progress()).map(Math.round), [1, 1, 1, 1, 1, 0]);
+}));
+
+test('"Show me again" replays the current Step, clearly slower', () => withPage({}, async page => {
+  const playing = async name => { const from = Date.now(); await page.click(name); await page.untilPaused(); return Date.now() - from; };
+  await page.click('Step 6');
+  const normal = await playing('Play'), again = await playing('Show me again');
+  assert.ok(again > normal * 1.6, `took ${again} ms, against ${normal} ms`);
+  assert.match(await page.announced(), /Step 6 of 6/);
+  assert.equal(await page.folded(6), 1);
+  const { length } = await page.dots();
+  assert.equal(length, 0, 'nothing left to fold');
+}));
+
+test('dragging empty space spins the paper, and the next Step returns to a good angle', () => withPage({}, async page => {
+  const arrow = async () => JSON.stringify((await page.arrows())[0]);
+  await page.click('Step 3');
+  const good = await arrow();
+  await page.click('Step 2');
+  const still = await arrow();
+  await page.drag([[60, 120], [160, 90], [260, 60]]);
+  assert.equal(await page.folded(2), 0, 'spinning folds nothing');
+  assert.notEqual(await arrow(), still);
+  await page.click('Play');
+  await sleep(1500);
+  const before = await page.folded(2);
+  assert.ok(before > 0 && before < 1, 'part-way through the Fold');
+  await page.drag([[60, 120], [200, 120]]);
+  assert.ok(await page.sees('Pause'), 'keeps folding while it is spun');
+  await page.untilPaused();
+  await page.press(' ', 'Space');
+  await sleep(850); // the paper swings back while it holds still, before it folds
+  assert.equal(await page.folded(3), 0);
+  assert.equal(await arrow(), good);
+}));
+
+for (const [how, touch, size] of [['mouse', false, { width: 768, height: 600 }], ['touch', true, { width: 375, height: 553 }]]) {
+  test(`every Step can be folded by hand in one quick movement, by ${how}`, () => withPage(size, async page => {
+    for (let step = 1; step <= 6; step++) {
+      await page.click(`Step ${step}`);
+      const dots = await page.dots();
+      assert.ok(dots.length, `Step ${step} has a dot to take hold of`);
+      for (let i = 0; i < dots.length; i++) {
+        await page.click(`Step ${step}`);
+        await page.drag([dots[i], (await page.arrows())[i].at(-1)], { touch });
+        await until(async () => await page.folded(step) === 1, `Step ${step} to finish folding`, 3000);
+        assert.match(await page.announced(), new RegExp(`Step ${step} of 6`));
+      }
+    }
+    assert.ok(await page.sees('Start again'));
+  }));
+}
+
+test('the paper follows a slow drag, falls open if barely started and finishes if nearly done', () => withPage({}, async page => {
+  await page.click('Step 2');
+  const [path] = await page.arrows();
+  // The same place on the way gives the same Fold, however it was reached.
+  for (const [upTo, falls] of [[7, true], [17, false]]) {
+    await page.click('Step 2');
+    let drop = await page.drag([path[0], path[upTo]], { hold: true });
+    const quick = await page.folded(2);
+    assert.ok(Math.abs(quick - upTo / 20) < 0.03, `${quick} is where the pointer is`);
+    const [x, y] = (await page.dots())[0];
+    assert.ok(Math.hypot(x - path[upTo][0], y - path[upTo][1]) < 5, 'the dot is under the pointer');
+    await drop();
+    await until(async () => await page.folded(2) === (falls ? 0 : 1), falls ? 'the paper to fall open' : 'the Fold to finish', 3000);
+    await page.click('Step 2');
+    drop = await page.drag(path.slice(0, upTo + 1), { hold: true });
+    assert.ok(Math.abs(await page.folded(2) - quick) < 0.01, 'slow and quick agree');
+    await drop();
+  }
+}));
+
+test('touching near a dot without really dragging folds nothing, however short the way', () => withPage({ width: 375, height: 553 }, async page => {
+  await page.click('Step 6');
+  const [[x, y]] = await page.dots(), tip = (await page.arrows())[0].at(-1), far = Math.hypot(tip[0] - x, tip[1] - y);
+  const ahead = by => [x + (tip[0] - x) / far * by, y + (tip[1] - y) / far * by];
+  await page.drag([ahead(25), ahead(27)], { touch: true });
+  await until(async () => await page.folded(6) === 0, 'the paper to fall open', 3000);
+  await sleep(700);
+  assert.equal(await page.folded(6), 0);
+}));
+
+test('play takes over from a drag, and a drag takes over from play', () => withPage({}, async page => {
+  await page.click('Step 2');
+  const [path] = await page.arrows();
+  const drop = await page.drag([path[0], path[8]], { hold: true });
+  await page.press(' ', 'Space');
+  assert.ok(await page.sees('Pause'));
+  await page.untilPaused();
+  await drop();
+  assert.equal(await page.folded(2), 1);
+  await page.click('Step 3');
+  await sleep(200);
+  await page.drag([(await page.dots())[0], (await page.arrows())[0].at(-1)]);
+  assert.ok(await page.sees('Play'), 'the Learner is folding now');
+  await until(async () => await page.folded(3) === 1, 'the Fold to finish', 3000);
 }));
 
 for (const [width, height] of [[375, 667], [375, 553], [667, 375], [768, 1024], [1280, 800]]) {

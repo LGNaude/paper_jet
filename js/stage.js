@@ -43,7 +43,8 @@
     return n;
   }
 
-  // Returns draw(what the Fold model returned, camera).
+  // Returns draw(what the Fold model returned, camera). After drawing, draw.project(point) says where a point of the
+  // paper is on the stage, in pixels.
   globalThis.stage = function stage(element, { back, picture, no3d }) {
     element.innerHTML = '<canvas role="img"></canvas><svg aria-hidden="true"></svg><p role="alert"></p>';
     const [canvas, svg, alert] = element.children;
@@ -92,16 +93,18 @@
       gl.enable(gl.POLYGON_OFFSET_FILL); send(paper, gl.TRIANGLES); gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.uniform4f(uniforms.line, 0.1, 0.2, 0.3, 0.35); send(creases, gl.LINES);
 
-      const points = P => P.map(p => {
+      draw.project = p => {
         const [x, y, z] = view(p), k = zoom / (distance - z);
-        return `${(width / 2 + x * k).toFixed(1)},${(height / 2 - y * k).toFixed(1)}`;
-      }).join(' ');
+        return [width / 2 + x * k, height / 2 - y * k];
+      };
+      const points = P => P.map(p => draw.project(p).map(v => v.toFixed(1)).join()).join(' ');
       svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
       // Each guide is drawn twice, the wider one underneath, so it shows on white paper, coloured paper and the dark stage.
       svg.innerHTML = '<defs><marker id="tip" viewBox="0 0 12 12" refX="6" refY="6" markerWidth="22" markerHeight="22" markerUnits="userSpaceOnUse" orient="auto"><path class="tip" d="M1 1L11 6L1 11z"/></marker></defs>'
         + moment.guides.map(({ crease, path }) =>
           (crease ? ['crease under', 'crease'].map(c => `<polyline class="${c}" points="${points(crease)}"/>`).join('') : '')
-          + ['arrow under', 'arrow'].map(c => `<polyline class="${c}" points="${points(path)}"/>`).join('')).join('');
+          + ['arrow under', 'arrow'].map(c => `<polyline class="${c}" points="${points(path)}"/>`).join('')
+          + `<circle r="13" transform="translate(${points([path[0]])})"/>`).join('');
     }
     return draw;
   };

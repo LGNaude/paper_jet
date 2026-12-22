@@ -5,6 +5,7 @@ globalThis.words = {
   play: 'Play',
   pause: 'Pause',
   startAgain: 'Start again',
+  showAgain: 'Show me again',
   pauseAfterStep: 'Pause after each step',
   timeline: 'Steps',
   stepCount: (n, of) => `Step ${n} of ${of}`,
