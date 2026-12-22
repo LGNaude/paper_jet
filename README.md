@@ -13,7 +13,7 @@ node --test
 ```
 
 - `test/fold-model.test.js` checks the folding itself, without a browser. Takes under a second.
-- `test/page.test.js` opens the page from disk in a hidden browser and uses it as a Learner would. Takes about 20 seconds.
+- `test/page.test.js` opens the page from disk in a hidden browser and uses it as a Learner would. Takes about 40 seconds.
 
 Add a file name to run one of them. If the browser is not found, set `CHROME_PATH` to it.
 
@@ -23,4 +23,4 @@ Add a file name to run one of them. If the browser is not found, set `CHROME_PAT
 - `js/jets/`: each Jet as data
 - `js/fold-model.js`: works out where the paper is
 - `js/stage.js`: draws it
-- `js/theatre.js`: play, pause, timeline and captions
+- `js/theatre.js`: play, pause, timeline, captions, the Throw and Trim tips

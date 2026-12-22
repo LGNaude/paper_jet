@@ -27,6 +27,9 @@
     // crease:  the Fold whose dashed line is shown
     // grab:   the point of the sheet to take hold of; the arrow shows its journey
     // sides:   which halves show guides: 1 right, -1 left
+    // flight:  the Throw only: how far forward the Jet has flown, in millimetres, by each share of the Step; the same
+    //          share twice is a jump, made out of sight. The camera has turned by the first of them
+    // trim:    the Throw only: which Trim tips suit this Jet, by their names in js/words.js
     // camera:  yaw and pitch in degrees, the point looked at, and the width in millimetres that fits the stage
     steps: [
       { angles: { half: 0 }, via: { at: 0.55, angles: { half: 84 } }, seconds: 3.2,
@@ -41,6 +44,16 @@
         crease: 'wing', grab: edgeAt(22.5), sides: [-1], camera: { yaw: 58, pitch: 64, at: [0, 150, 45], fit: 350 } },
       { angles: { wing: 74, half: 80 }, seconds: 2,
         grab: edgeAt(22.5), sides: [-1], camera: { yaw: 38, pitch: 52, at: [0, 150, 50], fit: 360 } },
+      // The Throw: drawn back, thrown fast and straight off the stage, then round again from the other side to rest.
+      { angles: {}, seconds: 4, sides: [], trim: ['dives', 'stalls', 'turns'],
+        flight: [
+          { at: 0.28, forward: -130, pace: 'slowing' },
+          { at: 0.5, forward: 2400, pace: 'speeding' },
+          { at: 0.5, forward: -2400 },
+          { at: 1, forward: 0, pace: 'slowing' },
+        ],
+        // Nearly side-on, so that a long flight stays within the depth the stage draws.
+        camera: { yaw: 84, pitch: 60, at: [0, 150, 20], fit: 600 } },
     ],
   };
 }

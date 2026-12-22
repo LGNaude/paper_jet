@@ -43,18 +43,18 @@ test('holds still and says what paper to use until the Learner presses play', ()
 test('plays the whole Dart from the keyboard, pausing after each Step', () => withPage({}, async page => {
   for (let i = 0; i < 20 && !(await page.run(`document.activeElement.ariaLabel === 'Play'`)); i++) await page.press('Tab');
   const pictures = new Set([await page.screenshot()]), sentences = new Set();
-  for (let step = 1; step <= 6; step++) {
+  for (let step = 1; step <= 7; step++) {
     await page.press('Enter');
     assert.ok(await page.sees('Pause'), `Step ${step} is playing`);
-    assert.match(await page.announced(), new RegExp(`Step ${step} of 6`));
+    assert.match(await page.announced(), new RegExp(`Step ${step} of 7`));
     sentences.add(await page.announced());
     await page.untilPaused();
-    assert.match(await page.announced(), new RegExp(`Step ${step} of 6`), 'waits at the end of the Step');
+    assert.match(await page.announced(), new RegExp(`Step ${step} of 7`), 'waits at the end of the Step');
     pictures.add(await page.screenshot());
   }
-  assert.equal(sentences.size, 6);
-  assert.equal(pictures.size, 7, 'the paper looks different after every Step');
-  assert.ok(await page.sees('Start again'));
+  assert.equal(sentences.size, 7);
+  assert.equal(pictures.size, 8, 'the paper looks different after every Step');
+  assert.ok(await page.sees('Throw again'));
 }));
 
 test('shows the crease and arrow on still paper before each Step folds', () => withPage({}, async page => {
@@ -86,7 +86,7 @@ test('the space bar plays and pauses, however fast it is pressed', () => withPag
 test('plays straight through when the pause is switched off', () => withPage({}, async page => {
   await page.togglePause();
   await page.click('Play');
-  await until(async () => /Step 3 of 6/.test(await page.announced()), 'Step 3', 15000);
+  await until(async () => /Step 3 of 7/.test(await page.announced()), 'Step 3', 15000);
   await page.click('Pause');
   await sleep(100);
   const held = await page.screenshot();
@@ -96,24 +96,110 @@ test('plays straight through when the pause is switched off', () => withPage({},
 
 test('the timeline jumps to a Step and shows progress', () => withPage({}, async page => {
   const progress = () => page.run(`[...document.querySelectorAll('[aria-label^="Step"] b')].map(b => b.getBoundingClientRect().width / b.parentElement.getBoundingClientRect().width)`);
-  assert.deepEqual(await progress(), [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(await progress(), [0, 0, 0, 0, 0, 0, 0]);
   await page.click('Play');
   await page.click('Step 5');
-  assert.match(await page.announced(), /Step 5 of 6/);
+  assert.match(await page.announced(), /Step 5 of 7/);
   await page.untilPaused();
-  assert.deepEqual((await progress()).map(Math.round), [1, 1, 1, 1, 1, 0]);
+  assert.deepEqual((await progress()).map(Math.round), [1, 1, 1, 1, 1, 0, 0]);
 }));
 
 for (const [width, height] of [[375, 667], [375, 553], [667, 375], [768, 1024], [1280, 800]]) {
   test(`fits ${width} by ${height} with controls big enough for busy hands`, () => withPage({ width, height }, async page => {
-    await page.click('Step 5');
-    const problems = await page.run(`[...document.querySelectorAll('button, label')].map(e => [e.ariaLabel ?? e.textContent, e.getBoundingClientRect()])
+    const heights = new Set();
+    for (const go of ['Step 5', 'Step 7', 'It dived', 'It stalled', 'It turned']) {
+    await page.click(go);
+    const problems = await page.run(`[...document.querySelectorAll('button, label')].filter(e => e.checkVisibility()).map(e => [e.ariaLabel ?? e.textContent, e.getBoundingClientRect()])
       .filter(([, r]) => r.height < 48 || r.width < 44 || r.left < 0 || r.right > innerWidth || r.bottom > innerHeight).map(([n, r]) => n + JSON.stringify(r))`);
-    assert.deepEqual(problems, []);
+    assert.deepEqual(problems, [], go);
     assert.ok(await page.run(`document.documentElement.scrollWidth <= innerWidth`), 'no sideways scrolling');
     assert.ok(await page.run(`document.querySelector('canvas').clientHeight >= 190`), 'the paper has room');
+    assert.ok(await page.run(`document.querySelector('.why').getBoundingClientRect().bottom <= document.querySelector('.controls').getBoundingClientRect().top`), `${go}: the words clear the controls`);
+    heights.add(await page.run(`document.querySelector('.stage').clientHeight`));
+    }
+    assert.equal(heights.size, 1, 'the paper does not jump about when the words change');
   }));
 }
+
+test('the Throw flies fast and straight across the stage, and again when asked', () => withPage({}, async page => {
+  await page.click('Step 7');
+  assert.match(await page.announced(), /Pinch the body/);
+  assert.match(await page.announced(), /hard/);
+  // Follows the middle of the paper, as a share of the stage, for as long as it is in the air.
+  const watch = name => page.run(`(async () => {
+    const canvas = document.querySelector('canvas'), small = Object.assign(document.createElement('canvas'), { width: 160, height: 60 });
+    const pen = small.getContext('2d', { willReadFrequently: true }), seen = [];
+    [...document.querySelectorAll('button')].find(b => b.ariaLabel === '${name}').click();
+    do {
+      const time = await new Promise(requestAnimationFrame);
+      pen.clearRect(0, 0, 160, 60); pen.drawImage(canvas, 0, 0, 160, 60);
+      const { data } = pen.getImageData(0, 0, 160, 60);
+      let n = 0, x = 0, y = 0;
+      for (let i = 0; i < 9600; i++) if (data[i * 4 + 3] > 99) { n++; x += i % 160; y += Math.floor(i / 160); }
+      seen.push({ time, n, x: x / n / 160, y: y / n / 60 });
+    } while (document.querySelector('.play').ariaLabel === 'Pause');
+    return seen;
+  })()`);
+  for (const name of ['Throw it', 'Throw again']) {
+    const seen = await watch(name), gone = seen.findIndex(s => s.n === 0);
+    assert.ok(gone > 0, 'it flies right off the stage');
+    const farthestBack = seen.slice(0, gone).reduce((best, s, i) => s.x > seen[best].x ? i : best, 0);
+    const flight = seen.slice(farthestBack, gone);
+    assert.ok(flight.at(-1).time - flight[0].time < 1200, 'fast');
+    assert.ok(flight[0].x - flight.at(-1).x > 0.4, 'across the stage');
+    flight.forEach((s, i) => assert.ok(!i || s.x <= flight[i - 1].x + 0.01, 'never turns back'));
+    const [a, b] = [flight[0], flight.at(-1)];
+    for (const s of flight.filter(s => s.x > 0.2)) assert.ok(Math.abs(s.y - (a.y + (b.y - a.y) * (s.x - a.x) / (b.x - a.x))) < 0.08, 'straight');
+    assert.ok(seen.at(-1).n > 0 && Math.abs(seen.at(-1).x - 0.5) < 0.1, 'comes back to rest in view');
+    assert.ok(await page.sees('Throw again'));
+  }
+}));
+
+test('Trim tips say how to fix a Dart that dives, stalls or turns', () => withPage({}, async page => {
+  assert.ok(!(await page.run(`document.querySelector('[aria-pressed]').checkVisibility()`)), 'only at the Throw');
+  await page.click('Step 7');
+  const how = await page.announced();
+  for (const [name, fix] of [['It dived', /both wings up/], ['It stalled', /both wings down/], ['It turned', /wings match/]]) {
+    await page.run(`[...document.querySelectorAll('button')].find(b => b.textContent === '${name}').focus()`);
+    await page.press('Enter');
+    assert.match(await page.announced(), fix);
+    assert.equal(await page.run(`document.querySelector('[aria-pressed=true]').textContent`), name);
+  }
+  await page.press('Enter');
+  assert.equal(await page.announced(), how, 'pressing a tip again brings back how to throw');
+}));
+
+const REDUCED = { flags: ['--force-prefers-reduced-motion'] };
+async function holdsBeforeTheThrow(page, how) {
+  assert.match(await page.announced(), /Step 7 of 7/, how);
+  assert.ok(await page.sees('Throw it'), how);
+  const still = await page.screenshot();
+  await sleep(1300);
+  assert.equal(await page.screenshot(), still, how);
+}
+
+test('with reduced motion, the Dart flies only when asked', () => withPage(REDUCED, async page => {
+  assert.ok(await page.run(`matchMedia('(prefers-reduced-motion: reduce)').matches`));
+  await page.click('Step 6');
+  await page.click('Play');
+  await page.untilPaused();
+  await page.click('Play');
+  await holdsBeforeTheThrow(page, 'after the last Fold');
+  await page.click('Step 7');
+  await holdsBeforeTheThrow(page, 'from the timeline');
+  await page.click('Throw it');
+  assert.ok(await page.sees('Pause'));
+  await page.untilPaused();
+  assert.ok(await page.sees('Throw again'));
+}));
+
+test('with reduced motion, playing straight through stops before the Throw', () => withPage(REDUCED, async page => {
+  await page.togglePause();
+  await page.click('Step 6');
+  await page.click('Play');
+  await page.untilPaused();
+  await holdsBeforeTheThrow(page, 'playing straight through');
+}));
 
 test('says so when 3D is lost part-way, and recovers when it returns', () => withPage({}, async page => {
   const message = () => page.run(`document.querySelector('[role=alert]')?.innerText ?? ''`);

@@ -76,12 +76,20 @@ for (const [name, jet] of Object.entries(JETS)) {
     });
   }));
 
-  test(`${name}: every Step shows the way the paper travels, and it ends where the paper goes`, () => jet.steps.forEach((_, step) => {
+  test(`${name}: every Step but the Throw shows the way the paper travels, and it ends where the paper goes`, () => jet.steps.slice(0, -1).forEach((_, step) => {
     const { guides } = foldModel(jet, step, 0);
     assert.ok(guides.length, `Step ${step + 1} has a guide`);
     for (const g of guides) assert.ok(gap(g.path[0], g.path.at(-1)) > 20, `Step ${step + 1}: arrow goes somewhere`);
     assert.equal(foldModel(jet, step, 1).guides.length, 0, `Step ${step + 1}: guides go once it is folded`);
   }));
+
+  test(`${name}: the Throw comes last and leaves the folded Jet as it was`, () => {
+    const last = jet.steps.length - 1;
+    assert.deepEqual(jet.steps.map(s => !!s.flight), jet.steps.map((_, i) => i === last));
+    assert.ok(jet.steps[last].trim.length, 'has Trim tips');
+    assert.deepEqual(foldModel(jet, last, 0.5).faces, foldModel(jet, last - 1, 1).faces);
+    assert.equal(foldModel(jet, last, 0).guides.length, 0);
+  });
 }
 
 // Classic Dart landmarks, from docs/research/paper-jets.md, in millimetres. The nose is at 0,297.
