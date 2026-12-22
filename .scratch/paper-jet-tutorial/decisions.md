@@ -1,6 +1,7 @@
 # Decisions so far (grilling, 2026-12-22)
 
-Input for the spec. Research: `docs/research/paper-jets.md`. Prototype: `prototypes/fold-player.prototype.html`.
+Input for the spec. Research: `docs/research/paper-jets.md`. Prototype: `prototypes/fold-player.prototype.html` on the branch
+`prototype/fold-player`.
 
 - Theatre (variant A) wins. It is animated live, not filmed, and pauses after each Step.
 - Learners can also drag the red dot to make the fold themselves (from variant B). Optional; play is the main way through.

@@ -13,7 +13,7 @@ node --test
 ```
 
 - `test/fold-model.test.js` checks the folding itself, without a browser. Takes under a second.
-- `test/page.test.js` opens the page from disk in a hidden browser and uses it as a Learner would. Takes about 35 seconds.
+- `test/page.test.js` opens the page from disk in a hidden browser and uses it as a Learner would. Takes about a minute.
 
 Add a file name to run one of them. If the browser is not found, set `CHROME_PATH` to it.
 

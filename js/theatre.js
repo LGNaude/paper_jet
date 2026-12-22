@@ -56,10 +56,11 @@
       return swing ? mixCamera(to, swungFrom, swing * swing * (3 - 2 * swing)) : to;
     }
 
-    function goTo(n) {
+    // angle: how far from the good angle to end up; not at all, unless showing the same Step again.
+    function goTo(n, angle = { yaw: 0, pitch: 0 }) {
       swungFrom = camera(); step = n; progress = 0; look = LOOK; pace = 1; held = null;
-      spin = { yaw: 0, pitch: 0 };
-      swungFrom.yaw -= 360 * Math.round((swungFrom.yaw - cameraAt(jet, n, 0).yaw) / 360); // the short way back
+      spin = angle;
+      swungFrom.yaw -= 360 * Math.round((swungFrom.yaw - cameraAt(jet, n, 0).yaw - spin.yaw) / 360); // the short way round
       swing = pressedPlay ? 1 : 0;
     }
 
@@ -131,7 +132,7 @@
       hold() {
         cancelAnimationFrame(frame);
         swungFrom = camera(); swing = 1; // the view holds still, so the paper stays under the finger
-        held = stretch(); playing = ready = false; look = 0;
+        held = stretch(); playing = ready = false; look = 0; pace = 1;
         paint();
       },
       fold(along) {
@@ -155,8 +156,11 @@
         });
       },
       spin(x, y) {
-        const { pitch } = cameraAt(jet, step, progress);
-        spin = { yaw: spin.yaw + x * 0.4, pitch: Math.min(170, Math.max(0, pitch + spin.pitch - y * 0.4)) - pitch };
+        // Turn it from where it is seen now, which part-way through a swing is not yet where it was going.
+        const good = cameraAt(jet, step, progress), seen = camera();
+        const yaw = seen.yaw + x * 0.4, pitch = Math.min(170, Math.max(0, seen.pitch - y * 0.4));
+        spin = { yaw: yaw - good.yaw, pitch: pitch - good.pitch };
+        swungFrom = { ...swungFrom, yaw, pitch };
         paint();
       },
     });
@@ -173,15 +177,15 @@
 
     play.onclick = toggle;
     again.onclick = () => {
-      const angle = spin; // the Learner may have turned it to match their own sheet
       pressedPlay = true;
-      goTo(step); spin = angle; pace = SLOW;
+      goTo(step, spin); // the Learner may have turned it to match their own sheet
+      pace = SLOW;
       start();
       paint();
     };
     segments.forEach((s, i) => s.onclick = () => {
       goTo(i); ready = false;
-      if (pressedPlay) start();
+      if (pressedPlay) start(); else cancelAnimationFrame(frame); // a Fold let go of may still be finishing
       paint();
     });
     addEventListener('keydown', e => {

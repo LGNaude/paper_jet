@@ -118,6 +118,39 @@ test('"Show me again" replays the current Step, clearly slower', () => withPage(
   assert.equal(await page.folded(6), 1);
   const { length } = await page.dots();
   assert.equal(length, 0, 'nothing left to fold');
+
+  await page.click('Show me again');
+  const [[x, y]] = await page.dots();
+  await page.drag([[x, y], [x, y - 1]]);
+  await until(async () => await page.folded(6) === 0, 'the paper to fall open', 3000);
+  const after = await playing('Play');
+  assert.ok(again > after * 1.6, `back to normal speed after a drag, but took ${after} ms`);
+}));
+
+// Steps 2 and 3 share one camera, so any turning seen here comes from the spin.
+test('a spun view stays put through "Show me again" and a pause', () => withPage({}, async page => {
+  const moved = (a, b) => Math.max(...a[0].map((p, i) => Math.hypot(p[0] - b[0][i][0], p[1] - b[0][i][1])));
+  await page.click('Step 3');
+  await page.drag([[60, 120], [560, 120]]);
+  const spun = await page.arrows();
+  await page.click('Show me again');
+  for (let i = 0; i < 6; i++) { await sleep(100); assert.ok(moved(spun, await page.arrows()) < 2, 'does not whirl round'); }
+  await page.click('Pause');
+
+  await page.click('Step 3'); // swings back to the good angle, but is stopped on the way
+  await page.click('Pause');
+  await page.drag([[60, 120], [160, 120]]);
+  const held = await page.arrows();
+  await page.click('Play');
+  await sleep(800);
+  assert.ok(moved(held, await page.arrows()) < 2, 'stays where the Learner put it');
+}));
+
+test('jumping away stops a Fold that is finishing by itself', () => withPage({}, async page => {
+  await page.drag([(await page.dots())[0], (await page.arrows())[0].at(-1)]);
+  await page.click('Step 3');
+  await sleep(500);
+  assert.equal(await page.folded(3), 0, 'nothing moves before play');
 }));
 
 test('dragging empty space spins the paper, and the next Step returns to a good angle', () => withPage({}, async page => {
