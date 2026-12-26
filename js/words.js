@@ -2,6 +2,15 @@
 // (and set lang in index.html).
 globalThis.words = {
   title: 'Paper Jets',
+  pickAJet: 'Pick a jet to fold',
+  youNeed: 'All you need is one sheet of A4 paper.',
+  startHere: 'Start here',
+  difficulty: { easy: 'Easy to fold' },
+  no3dHere: 'Your browser cannot draw 3D, so this jet cannot be shown.',
+  credits: 'Who designed these jets?',
+  ourOwn: 'All the words and pictures here are our own.',
+  allJets: 'All jets',
+  foldAnother: 'Fold another jet',
   play: 'Play',
   pause: 'Pause',
   showAgain: 'Show me again',
@@ -21,6 +30,8 @@ globalThis.words = {
   jets: {
     'classic-dart': {
       name: 'Classic Dart',
+      flies: 'Flies fast and straight',
+      credit: 'Classic Dart: this design turns up in several paper jet guides. We learned the folds from Fold’N Fly (foldnfly.com).',
       picture: 'A sheet of paper being folded into a Classic Dart',
       ready: { does: 'Get one sheet of A4 paper', why: 'Turn it so a short edge is at the top. Then press play.' },
       steps: [

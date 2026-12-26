@@ -21,26 +21,29 @@
   }
 
   // The camera settles before the Fold finishes, so the end of each Fold is seen from a still angle.
-  function cameraAt(jet, step, progress, settled) {
+  globalThis.cameraAt = function cameraAt(jet, step, progress, settled) {
     const from = step ? jet.steps[step - 1].camera : jet.startCamera, { camera: to, flight } = jet.steps[step];
     const t = settled ? 1 : Math.min(1, flight ? progress / flight[0].at : progress * 1.6), k = t * t * (3 - 2 * t);
     const camera = mixCamera(from, to, k);
     if (flight) camera.at[1] -= forwardAt(flight, progress); // looking further back is the same as the Jet flying forward
     return camera;
-  }
+  };
 
-  globalThis.theatre = function theatre(root, jet) {
+  // leave: called once the Learner has gone back to the other Jets and everything here has stopped.
+  // another: whether there is another Jet to offer after the Throw.
+  globalThis.theatre = function theatre(root, jet, { leave, another }) {
     const text = words.jets[jet.id], last = jet.steps.length - 1;
     document.title = `${text.name} | ${words.title}`;
     root.className = 'theatre';
     root.innerHTML = `
-      <header><h1></h1></header>
+      <header><button class="back"></button><h1 tabindex="-1" aria-describedby="caption"></h1></header>
       <div class="stage"></div>
-      <div class="caption" aria-live="polite" aria-atomic="true"><p class="count"></p><h2></h2><p class="why"></p></div>
+      <div class="caption" id="caption" aria-live="polite" aria-atomic="true"><p class="count"></p><h2></h2><p class="why"></p></div>
       <div class="trim" role="group"><p></p>${jet.steps[last].trim.map(() => '<button aria-pressed="false"></button>').join('')}</div>
       <div class="controls">
         <button class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span></span></button>
         <button class="again"></button>
+        <button class="again another" hidden></button>
         <div class="timeline" role="group">${jet.steps.map(() => '<button><i><b></b></i><span></span></button>').join('')}</div>
         <label><input type="checkbox" checked><span></span></label>
       </div>`;
@@ -49,6 +52,8 @@
     $('h1').textContent = text.name;
     $('.timeline').ariaLabel = words.timeline;
     showAgain.textContent = words.showAgain;
+    $('.back').textContent = words.allJets;
+    $('.another').textContent = words.foldAnother;
     $('label span').textContent = words.pauseAfterStep;
     segments.forEach((s, i) => {
       s.ariaLabel = words.stepButton(i + 1, text.steps[i].does);
@@ -104,6 +109,7 @@
       });
       showAgain.disabled = ready;
       showAgain.hidden = step === last; // "Throw again" does it there
+      $('.another').hidden = !another || step !== last || progress < 1;
       tips.hidden = step !== last;
       tipButtons.forEach((b, i) => { b.ariaPressed = tip === trim[i]; });
       const does = playing ? 'pause' : step !== last || (progress > 0 && progress < 1) ? 'play' : progress ? 'throwAgain' : 'throwIt';
@@ -224,10 +230,21 @@
       else start();
       paint();
     });
-    addEventListener('keydown', e => {
+    function onKey(e) {
       if (e.code === 'Space' && !e.repeat && !e.target.closest('button, input')) { e.preventDefault(); toggle(); }
-    });
-    new ResizeObserver(paint).observe($('.stage'));
+    }
+    addEventListener('keydown', onKey);
+    const sizes = new ResizeObserver(paint);
+    sizes.observe($('.stage'));
+
+    // The only way out. Whatever would carry on without the Theatre is stopped here.
+    $('.back').onclick = $('.another').onclick = () => {
+      stop();
+      removeEventListener('keydown', onKey);
+      sizes.disconnect();
+      draw.close?.();
+      leave();
+    };
     paint();
   };
 }

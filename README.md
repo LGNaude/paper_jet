@@ -20,8 +20,9 @@ Add a file name to run one of them. If the browser is not found, set `CHROME_PAT
 ## Where things are
 
 - `js/words.js`: every word on the page
-- `js/jets/`: each Jet as data
+- `js/jets/`: each Jet as data. To show a finished one, add its script and its name to the list in `index.html`
 - `js/fold-model.js`: works out where the paper is
 - `js/stage.js`: draws it
 - `js/hands.js`: dragging the paper, to fold it or to spin it
+- `js/opening.js`: the opening screen, where a Jet is chosen
 - `js/theatre.js`: play, pause, replay, timeline, captions, the Throw and Trim tips

@@ -7,7 +7,7 @@ const { openPage, until, sleep } = require('./browser.js');
 
 const URL_ON_DISK = pathToFileURL(join(__dirname, '..', 'index.html')).href;
 
-async function withPage(options, check) {
+async function atOpening(options, check) {
   const page = await openPage(URL_ON_DISK, options);
   // Everything is found the way a Learner or a screen reader finds it: by name, role and announced text.
   const button = name => `[...document.querySelectorAll('button')].find(b => (b.ariaLabel ?? b.textContent).startsWith('${name}'))`;
@@ -15,6 +15,16 @@ async function withPage(options, check) {
     ...page,
     sees: name => page.run(`!!${button(name)}`),
     click: name => page.run(`${button(name)}.click()`),
+    // A real click, which lands on whatever is on top.
+    tap: async name => page.drag([await page.run(`(() => { const b = ${button(name)}; b.scrollIntoView({ block: 'nearest' });
+      const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`)]),
+    focused: () => page.run(`document.activeElement.ariaLabel ?? document.activeElement.textContent`),
+    tabTo: async name => { for (let i = 0; i < 20 && !(await page.run(`document.activeElement === ${button(name)}`)); i++) await page.press('Tab'); },
+    // As if more Jets were finished: the Dart again, under other names and colours. Seen on the next visit to the opening screen.
+    addJets: names => page.run(`${JSON.stringify(names)}.forEach((name, i) => {
+      jets.push({ ...classicDart, id: name, back: [[.2, .6, .9], [.3, .7, .4], [.6, .4, .8], [.95, .7, .2]][i] });
+      words.jets[name] = { ...words.jets['classic-dart'], name };
+    })`),
     announced: () => page.run(`document.querySelector('[aria-live]').innerText`),
     togglePause: () => page.run(`document.querySelector('input[type=checkbox]').click()`),
     untilPaused: () => until(async () => !(await page.run(`!!${button('Pause')}`)), 'the pause after a Step', 15000),
@@ -31,8 +41,95 @@ async function withPage(options, check) {
   } finally { await page.close(); }
 }
 
+const REDUCED = { flags: ['--force-prefers-reduced-motion'] };
+
+// Most checks are about the Theatre, so they start by choosing the Dart.
+const withPage = (options, check) => atOpening(options, async page => { await page.tap('Classic Dart'); await check(page); });
+
 // Three browsers at a time: each check has its own, and playing the Dart takes as long as it takes.
 describe('page', { concurrency: 3 }, () => {
+
+test('opens on the finished Jets, and tapping one opens its first Step', () => atOpening({}, async page => {
+  const jets = await page.run(`[...document.querySelectorAll('li')].map(li => li.innerText)`);
+  assert.equal(jets.length, 1, 'only finished Jets');
+  for (const says of [/Classic Dart/, /fast and straight/, /Easy/, /Start here/i]) assert.match(jets[0], says);
+  await page.tap('Classic Dart');
+  assert.match(await page.announced(), /A4/);
+  assert.ok(await page.sees('Step 7'));
+  await page.tap('Play');
+  assert.match(await page.announced(), /Step 1 of 7/);
+}));
+
+test('credits say where the designs come from', () => atOpening({}, async page => {
+  const credit = () => page.run(`[...document.querySelectorAll('p')].find(p => /Fold.N Fly/.test(p.textContent)).checkVisibility()`);
+  assert.equal(await credit(), false);
+  for (let i = 0; i < 9 && !/^Who designed/.test(await page.focused()); i++) await page.press('Tab');
+  await page.press('Enter');
+  assert.equal(await credit(), true);
+}));
+
+test('Jets fly on the opening screen, and hold still with reduced motion on', async () => {
+  const pictures = async page => { const seen = new Set(); for (let i = 0; i < 6; i++) { seen.add(await page.screenshot()); await sleep(200); } return seen.size; };
+  await atOpening({}, async page => assert.ok(await pictures(page) > 3, 'flying'));
+  await atOpening(REDUCED, async page => assert.equal(await pictures(page), 1, 'still'));
+});
+
+test('goes in, out and in again from the keyboard, leaving nothing running behind', () => atOpening(REDUCED, async page => {
+  await page.tabTo('Classic Dart');
+  for (const visit of ['first', 'second']) {
+    await page.press('Enter');
+    assert.equal(await page.focused(), 'Classic Dart', 'lands on the heading');
+    assert.match(await page.run(`document.getElementById(document.activeElement.getAttribute('aria-describedby')).innerText`), /A4/);
+    await page.press(' ', 'Space');
+    assert.ok(await page.sees('Pause'), `${visit} visit: the space bar plays`);
+    await page.run(`window.old = document.querySelector('canvas').getContext('webgl')`);
+    await page.tabTo('All jets');
+    await page.press('Enter');
+    assert.match(await page.focused(), /Pick a jet/);
+    assert.equal(await page.run(`document.title`), 'Paper Jets');
+    assert.equal(await page.run(`old.isContextLost()`), true, 'gives its drawing context back');
+    await page.press(' ', 'Space');
+    const frames = await page.run(`(async () => {
+      const ask = window.requestAnimationFrame; let asked = 0;
+      window.requestAnimationFrame = f => { asked++; return ask(f); };
+      for (let i = 0; i < 5; i++) await new Promise(ask);
+      window.requestAnimationFrame = ask;
+      return asked;
+    })()`);
+    assert.equal(frames, 0, 'nothing is still being animated');
+    await page.run(`window.old = document.querySelector('canvas').getContext('webgl')`);
+    await page.tabTo('Classic Dart');
+  }
+  await page.press('Enter');
+  assert.equal(await page.run(`old.isContextLost()`), true, 'so do the flying Jets');
+}));
+
+test('can leave while the paper is being held', () => withPage({}, async page => {
+  await page.click('Step 2');
+  const [path] = await page.arrows();
+  const drop = await page.drag([path[0], path[17]], { hold: true });
+  await page.tabTo('All jets');
+  await page.press('Enter');
+  await drop();
+  await page.tap('Classic Dart');
+  assert.match(await page.announced(), /A4/);
+  assert.equal(await page.folded(1), 0);
+}));
+
+test('offers another Jet after the Throw, once there is one', () => withPage(REDUCED, async page => {
+  const offered = () => page.run(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Fold another jet' && b.checkVisibility())`);
+  const land = async () => { await page.click('Step 7'); assert.equal(await offered(), false); await page.click('Throw it'); await page.untilPaused(); };
+  await land();
+  assert.equal(await offered(), false, 'the Dart is the only Jet');
+  await page.addJets(['Second Jet']);
+  await page.tap('All jets');
+  await page.tap('Second Jet');
+  assert.equal(await page.focused(), 'Second Jet');
+  await land();
+  assert.equal(await offered(), true);
+  await page.tap('Fold another jet');
+  assert.ok(await page.sees('Second Jet') && await page.sees('Classic Dart'));
+}));
 
 test('holds still and says what paper to use until the Learner presses play', () => withPage({}, async page => {
   assert.match(await page.announced(), /A4/);
@@ -238,7 +335,43 @@ test('play takes over from a drag, and a drag takes over from play', () => withP
   await until(async () => await page.folded(3) === 1, 'the Fold to finish', 3000);
 }));
 
-for (const [width, height] of [[375, 667], [375, 553], [667, 375], [768, 1024], [1280, 800]]) {
+const SIZES = [[375, 667], [375, 553], [667, 375], [768, 1024], [1280, 800]];
+for (const [width, height] of SIZES) {
+  test(`the opening screen fits ${width} by ${height} with one Jet and with five`, () => atOpening({ width, height, ...REDUCED }, async page => {
+    const check = async count => {
+      const { cards, credits, ...seen } = await page.run(`(() => {
+        const box = e => { const { left, right, top, bottom, width, height } = e.getBoundingClientRect(); return { left, right, top: top + scrollY, bottom: bottom + scrollY, width, height }; };
+        return { cards: [...document.querySelectorAll('li button')].map(b => ({ ...box(b), sky: box(b.querySelector('canvas')), cut: b.scrollWidth > b.clientWidth })),
+          credits: box(document.querySelector('summary')), sideways: document.documentElement.scrollWidth > innerWidth };
+      })()`);
+      assert.equal(cards.length, count);
+      assert.equal(seen.sideways, false, 'no sideways scrolling');
+      cards.forEach((c, i) => {
+        assert.ok(c.left >= 0 && c.right <= width && !c.cut, `Jet ${i + 1} fits across`);
+        assert.ok(c.sky.height >= 130 && c.sky.width >= 200, `Jet ${i + 1} has room to fly: ${JSON.stringify(c.sky)}`);
+        assert.ok(c.bottom <= credits.top, 'credits are clear of the Jets');
+      });
+      assert.ok(credits.height >= 48);
+      if (count === 1 || height >= 800 && width > 1000) assert.ok(credits.bottom <= height, 'all in view without scrolling');
+    };
+    await check(1);
+    await page.addJets(['Nakamura Lock', 'The Buzz', 'Stunt Plane', 'Glider']);
+    await page.tap('Classic Dart');
+    await page.tap('All jets');
+    await check(5);
+    await page.tap('Glider');
+    assert.equal(await page.focused(), 'Glider');
+    assert.equal(await page.run('scrollY'), 0);
+    await page.click('Step 7');
+    await page.click('Throw it');
+    await page.untilPaused();
+    const offer = await page.run(`(() => { const r = [...document.querySelectorAll('button')].find(b => b.textContent === 'Fold another jet').getBoundingClientRect();
+      return r.height >= 48 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()`);
+    assert.ok(offer, '"Fold another jet" fits too');
+  }));
+}
+
+for (const [width, height] of SIZES) {
   test(`fits ${width} by ${height} with controls big enough for busy hands`, () => withPage({ width, height }, async page => {
     const heights = new Set();
     for (const go of ['Step 5', 'Step 7', 'It dived', 'It stalled', 'It turned']) {
@@ -317,13 +450,10 @@ test('Trim tips say how to fix a Dart that dives, stalls or turns', () => withPa
   }
   await page.press('Enter');
   assert.equal(await page.announced(), how, 'pressing a tip again brings back how to throw');
-  // A real click, which lands on whatever is on top.
-  const middle = await page.run(`(() => { const r = [...document.querySelectorAll('button')].find(b => b.textContent === 'It stalled').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-  await page.drag([middle]);
+  await page.tap('It stalled');
   assert.match(await page.announced(), /both wings down/, 'nothing lies over the tips');
 }));
 
-const REDUCED = { flags: ['--force-prefers-reduced-motion'] };
 async function holdsBeforeTheThrow(page, how) {
   assert.match(await page.announced(), /Step 7 of 7/, how);
   assert.ok(await page.sees('Throw it'), how);
@@ -364,7 +494,9 @@ test('says so when 3D is lost part-way, and recovers when it returns', () => wit
   await until(async () => await message() === '', 'the paper to return');
 }));
 
-test('says so when the browser cannot draw 3D', () => withPage({ flags: ['--disable-3d-apis'] }, async page => {
+test('says so when the browser cannot draw 3D', () => atOpening({ flags: ['--disable-3d-apis'] }, async page => {
+  assert.match(await page.run(`document.querySelector('li').innerText`), /3D/);
+  await page.tap('Classic Dart');
   assert.match(await page.run(`document.querySelector('[role=alert]').innerText`), /3D/);
 }));
 

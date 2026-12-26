@@ -7,6 +7,7 @@
   globalThis.classicDart = {
     id: 'classic-dart',
     back: [0.92, 0.34, 0.23],
+    difficulty: 'easy', // by its name in js/words.js
 
     // Every Fold happens on both halves of the sheet. Listed in turning order, not folding order: the wings are folded
     // after the body is closed, but must be turned before it.
