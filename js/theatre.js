@@ -1,6 +1,7 @@
 // The Theatre: plays a Jet's Steps on the stage, with captions, a play control and a timeline.
 {
-  const ICONS = { play: 'M6 3l15 9-15 9z', pause: 'M5 3h5v18H5zM14 3h5v18h-5z', throwAgain: 'M12 5V1L6 6l6 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z' };
+  const ICONS = { play: 'M6 3l15 9-15 9z', pause: 'M5 3h5v18H5zM14 3h5v18h-5z', throwAgain: 'M12 5V1L6 6l6 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z',
+    soundOn: 'M3 9v6h4l5 5V4L7 9zM15 8a5 5 0 0 1 0 8zM15 3v2.2a7 7 0 0 1 0 13.6V21a9 9 0 0 0 0-18z', soundOff: 'M3 9v6h4l5 5V4L7 9zM14.6 9.4L16 8l2.5 2.5L21 8l1.4 1.4L19.9 12l2.5 2.6L21 16l-2.5-2.5L16 16l-1.4-1.4L17.1 12z' };
   const LOOK = 1; // seconds the paper holds still at the start of a Step, so the crease and arrow can be seen first
   const SLOW = 0.4; // how fast "Show me again" plays, against 1 for normal
   const SWING = 0.6; // seconds the camera takes to swing back after the Learner has spun or folded the paper
@@ -35,6 +36,7 @@
     root.className = 'theatre';
     root.innerHTML = `
       <header><h1></h1></header>
+      <button class="sound" role="switch"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span></span></button>
       <div class="stage"></div>
       <div class="caption" aria-live="polite" aria-atomic="true"><p class="count"></p><h2></h2><p class="why"></p></div>
       <div class="trim" role="group"><p></p>${jet.steps[last].trim.map(() => '<button aria-pressed="false"></button>').join('')}</div>
@@ -50,6 +52,15 @@
     $('.timeline').ariaLabel = words.timeline;
     showAgain.textContent = words.showAgain;
     $('label span').textContent = words.pauseAfterStep;
+    const mute = $('.sound');
+    function showSound() {
+      const is = sound.on ? 'soundOn' : 'soundOff';
+      mute.ariaChecked = sound.on;
+      mute.querySelector('span').textContent = words[is];
+      mute.querySelector('path').setAttribute('d', ICONS[is]);
+    }
+    mute.onclick = () => { sound.on = !sound.on; showSound(); };
+    showSound();
     segments.forEach((s, i) => {
       s.ariaLabel = words.stepButton(i + 1, text.steps[i].does);
       s.querySelector('span').textContent = text.steps[i].short;
@@ -64,7 +75,8 @@
 
     // again: this is a repeat Throw, so the camera is already in place.
     // ready: before the first Step, saying which paper to use. pressedPlay: until then, nothing moves.
-    let step = 0, progress = 0, playing = false, ready = true, pressedPlay = false, look = LOOK, tip = null, again = false, frame, before, captioned;
+    // moved: when the paper last did.
+    let moved = 0, step = 0, progress = 0, playing = false, ready = true, pressedPlay = false, look = LOOK, tip = null, again = false, frame, before, captioned;
 
     // pace: 1, or SLOW while showing a Step again. held: while the Learner has hold of the paper, the stretch of the
     // Step they can fold, as progress. spin: how far they have spun it, in degrees. The camera swings from where it was
@@ -114,6 +126,17 @@
       }
     }
 
+    // Moves the Step on, or back, and lets it be heard. Jumps to another Step do not come through here, so are silent.
+    function moveTo(there) {
+      const now = performance.now(), passed = Math.min(0.05, Math.max(0.008, (now - moved) / 1000)), { flight } = jet.steps[step];
+      if (flight) sound.whoosh(Math.max(0, forwardAt(flight, there) - forwardAt(flight, progress)) / passed); // not while drawn back
+      else {
+        const [from, to] = [progress, there].map(p => foldModel(jet, step, p).faces.flatMap(f => f.at));
+        sound.paper(Math.max(...to.map((p, i) => Math.hypot(...p.map((v, k) => v - from[i][k])))) / passed); // the fastest corner
+      }
+      moved = now; progress = there;
+    }
+
     // Seconds since the last frame. A long gap means the page was hidden; carry on from where it was instead of leaping ahead.
     function sinceLast(now) {
       const passed = Math.min(0.05, (now - before) / 1000);
@@ -124,9 +147,9 @@
 
     function tick(now) {
       const passed = sinceLast(now);
-      if (look > 0) look -= passed; else progress += passed * pace / jet.steps[step].seconds;
+      if (look > 0) look -= passed; else moveTo(Math.min(1, progress + passed * pace / jet.steps[step].seconds));
       if (progress >= 1) {
-        if (step === last || pauses.checked) { progress = 1; playing = false; }
+        if (step === last || pauses.checked) playing = false;
         else { goTo(step + 1); playing = !waitsForThrow(); }
       }
       paint();
@@ -145,7 +168,7 @@
       playing = true;
     }
 
-    function stop() { playing = false; cancelAnimationFrame(frame); }
+    function stop() { playing = false; cancelAnimationFrame(frame); sound.hush(); }
 
     // The part of the Step the paper can be dragged through: all of it, or one way of a Fold that opens again.
     function stretch() {
@@ -168,7 +191,7 @@
       },
       fold(along) {
         if (!held) return; // play has taken over
-        progress = mix(...held, along);
+        moveTo(mix(...held, along));
         paint();
       },
       letGo() {
@@ -181,7 +204,7 @@
         if (!end) look = LOOK;
         animate(function settle(now) {
           const passed = sinceLast(now) * speed;
-          progress = end ? Math.min(1, progress + passed) : Math.max(0, progress - passed);
+          moveTo(end ? Math.min(1, progress + passed) : Math.max(0, progress - passed));
           paint();
           if (progress !== end || swing) frame = requestAnimationFrame(settle);
         });

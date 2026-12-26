@@ -7,6 +7,8 @@ globalThis.words = {
   showAgain: 'Show me again',
   throwIt: 'Throw it',
   throwAgain: 'Throw again',
+  soundOn: 'Sound on',
+  soundOff: 'Sound off',
   pauseAfterStep: 'Pause after each step',
   timeline: 'Steps',
   stepCount: (n, of) => `Step ${n} of ${of}`,

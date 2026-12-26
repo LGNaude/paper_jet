@@ -8,6 +8,11 @@ h1, h2 { line-height: 1.1; text-wrap: balance; }
 header { padding: 18px 28px 0; }
 h1 { font-size: 24px; }
 
+/* Lies over the corner of the stage, so it takes no room from the paper. */
+.theatre { position: relative; }
+.sound { position: absolute; z-index: 1; top: 10px; right: 28px; min-height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 12px; border-radius: 24px; border: 2px solid #ffffff80; background: #10202f; }
+.sound svg { width: 26px; height: 26px; fill: currentColor; }
+
 .stage, .trim { grid-row: 2; grid-column: 1; }
 .stage { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .stage:active { cursor: grabbing; }
@@ -57,6 +62,7 @@ input { flex: none; width: 26px; height: 26px; accent-color: #ffb703; }
 @media (max-width: 700px) {
   .theatre { grid-template-rows: auto minmax(190px, 1fr) auto auto; }
   header { padding: 12px 16px 0; }
+  .sound { top: 6px; right: 12px; }
   .caption { padding: 0 16px 8px; min-height: 165px; }
   .why { font-size: 18px; }
   .controls { padding: 0 16px 14px; gap: 8px 12px; }
@@ -78,7 +84,9 @@ input { flex: none; width: 26px; height: 26px; accent-color: #ffb703; }
   .trim p { flex-basis: 100%; text-align: center; }
   header, .caption, .controls { grid-column: 2; padding: 8px 16px; }
   .caption { min-height: 0; padding-block: 0; }
+  header { min-height: 56px; } /* the sound button beside the name clears the caption */
   h1 { font-size: 18px; }
+  .sound { top: 4px; right: 12px; }
   h2 { font-size: 22px; }
   .why { font-size: 17px; }
   .play { width: 60px; height: 60px; }
