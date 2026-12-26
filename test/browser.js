@@ -74,7 +74,8 @@ async function openPage(url, { width = 1280, height = 800, flags = [] } = {}) {
       const drop = () => at(points.at(-1), 'mouseReleased', 'touchEnd');
       return hold ? drop : drop();
     };
-    const screenshot = async () => (await send('Page.captureScreenshot')).data;
+    // clip: only this part of the page, as { x, y, width, height }.
+    const screenshot = async clip => (await send('Page.captureScreenshot', clip && { clip: { ...clip, scale: 1 } })).data;
 
     for (const domain of ['Runtime', 'Page', 'Network']) await send(`${domain}.enable`);
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 });

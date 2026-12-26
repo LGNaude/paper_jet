@@ -7,7 +7,7 @@
 
   // Two seconds of noise, played round and round through a filter that lets one band of it by. crackles: how many
   // times a second it jumps and dies away, as paper does; none for a steady rush of air.
-  function voice({ crackles, pitch, width }) {
+  function voice({ crackles, pitch, Q }) {
     const rate = context.sampleRate, buffer = context.createBuffer(1, rate * 2, rate), wave = buffer.getChannelData(0);
     let crackle = 0;
     for (let i = 0; i < wave.length; i++) {
@@ -15,7 +15,7 @@
       wave[i] = (Math.random() * 2 - 1) * (crackles ? 0.15 + crackle : 1);
     }
     const source = new AudioBufferSourceNode(context, { buffer, loop: true });
-    const filter = new BiquadFilterNode(context, { type: 'bandpass', frequency: pitch, Q: width });
+    const filter = new BiquadFilterNode(context, { type: 'bandpass', frequency: pitch, Q });
     const volume = new GainNode(context, { gain: 0 });
     source.connect(filter).connect(volume).connect(context.destination);
     source.start();
@@ -27,12 +27,12 @@
     if (!e.isTrusted || !globalThis.AudioContext) return;
     if (!context) {
       context = new AudioContext();
-      paper = voice({ crackles: 45, pitch: 2600, width: 0.6 });
-      air = voice({ crackles: 0, pitch: 500, width: 0.8 });
+      paper = voice({ crackles: 45, pitch: 2600, Q: 0.6 });
+      air = voice({ crackles: 0, pitch: 500, Q: 0.8 });
     }
     if (context.state !== 'running') context.resume().catch(() => {}); // refused: stay silent and ask at the next press
   }
-  for (const press of ['mousedown', 'pointerup', 'click', 'keydown']) addEventListener(press, wake, true);
+  for (const press of ['mousedown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(press, wake, true);
 
   const ready = () => on && context?.state === 'running';
   function play({ volume }, loudness) {
@@ -44,7 +44,7 @@
 
   globalThis.sound = {
     // speed: millimetres a second. The square root keeps a slow replay loud enough to hear.
-    paper(speed) {
+    rustle(speed) {
       if (ready()) play(paper, 0.5 * Math.sqrt(Math.min(1, speed / 250)));
     },
     whoosh(speed) {

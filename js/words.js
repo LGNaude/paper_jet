@@ -7,6 +7,7 @@ globalThis.words = {
   showAgain: 'Show me again',
   throwIt: 'Throw it',
   throwAgain: 'Throw again',
+  sound: 'Sound',
   soundOn: 'Sound on',
   soundOff: 'Sound off',
   pauseAfterStep: 'Pause after each step',

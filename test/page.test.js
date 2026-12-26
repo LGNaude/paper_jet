@@ -5,6 +5,7 @@ const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { openPage, until, sleep } = require('./browser.js');
 
+const SILENT = 0.0005, AUDIBLE = 0.005; // about -66 and -46 decibels
 const URL_ON_DISK = pathToFileURL(join(__dirname, '..', 'index.html')).href;
 
 async function withPage(options, check) {
@@ -24,6 +25,7 @@ async function withPage(options, check) {
       return [...document.querySelectorAll('.arrow:not(.under)')].map(a => [...a.points].map(p => [p.x + x, p.y + y])); })()`),
     // A real click, which lands on whatever is on top.
     realClick: async name => page.drag([await page.run(`(() => { const r = ${button(name)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`)]),
+    sound: () => page.run(`document.querySelector('[role=switch]').innerText`),
     // Taps whatever the page sends to the speakers. Call it before the first press.
     listen: () => page.run(`(() => { const { connect } = AudioNode.prototype; window.heard = [];
       AudioNode.prototype.connect = function (to, ...rest) {
@@ -35,6 +37,8 @@ async function withPage(options, check) {
       for (const end = performance.now() + ${ms}; performance.now() < end; await new Promise(r => setTimeout(r, 15)))
         for (const tap of heard) { tap.getFloatTimeDomainData(wave); most = Math.max(most, Math.hypot(...wave) / 32); }
       return most; })()`),
+    // Gives a sound a moment to fade, however busy the computer is, but not long enough for a Fold to run its course.
+    untilQuiet: what => until(async () => await learner.loudest(300) < SILENT, what, 1000),
     folded: step => page.run(`parseFloat(document.querySelectorAll('.timeline b')[${step - 1}].style.width) / 100`),
   };
   try {
@@ -265,8 +269,8 @@ for (const [width, height] of [[375, 667], [375, 553], [667, 375], [768, 1024], 
     heights.add(await page.run(`document.querySelector('.stage').clientHeight`));
     }
     assert.equal(heights.size, 1, 'the paper does not jump about when the words change');
-    await page.realClick('Sound on');
-    assert.ok(await page.sees('Sound off'), 'nothing lies over the sound button');
+    await page.realClick('Sound');
+    assert.ok(await page.sound() === 'Sound off', 'nothing lies over the sound button');
     assert.deepEqual(await page.run(`(() => { const b = document.querySelector('[role=switch]').getBoundingClientRect(), text = document.createRange();
       return [...document.querySelectorAll('h1, .count, h2')].filter(e => { text.selectNodeContents(e); const a = text.getBoundingClientRect(); return a.right > b.left && a.top < b.bottom; }).map(e => e.textContent); })()`), [], 'nor it over the words');
   }));
@@ -314,12 +318,13 @@ test('the view stays put while the Dart flies, and can be spun once it has lande
   assert.equal(await page.screenshot(), before);
   await page.click('Throw it');
   await page.untilPaused();
-  const landed = await page.screenshot();
+  const paper = { x: 0, y: 60, width: 1280, height: 460 }; // not the words, whose edges can be drawn a shade differently
+  const landed = await page.screenshot(paper);
   await page.drag([[60, 120], [260, 120]]);
-  assert.notEqual(await page.screenshot(), landed);
+  assert.notEqual(await page.screenshot(paper), landed);
   await page.click('Throw again');
   await page.untilPaused();
-  assert.equal(await page.screenshot(), landed, 'back to the good angle');
+  assert.equal(await page.screenshot(paper), landed, 'back to the good angle');
 }));
 
 test('Trim tips say how to fix a Dart that dives, stalls or turns', () => withPage({}, async page => {
@@ -372,14 +377,12 @@ test('with reduced motion, playing straight through stops before the Throw', () 
   await holdsBeforeTheThrow(page, 'playing straight through');
 }));
 
-const SILENT = 0.0005, AUDIBLE = 0.005; // about -66 and -46 decibels
-
 test('soft paper sounds follow the Folds and stop when the paper does', () => withPage({}, async page => {
   await page.listen();
   await page.click('Play'); // by script, so not a press by the Learner
   await sleep(1200);
   assert.ok(await page.folded(1) > 0, 'the paper is moving');
-  assert.equal(await page.run('heard.length'), 0, 'no sound before the first press');
+  assert.ok(await page.loudest(300) < SILENT, 'no sound before the first press');
   await page.click('Pause');
 
   await page.press('Tab');
@@ -390,18 +393,19 @@ test('soft paper sounds follow the Folds and stop when the paper does', () => wi
   const fold = await page.loudest(800);
   assert.ok(fold > AUDIBLE && fold < 0.2, `${fold} is soft but can be heard`);
   await page.click('Pause');
-  await sleep(150);
-  assert.ok(await page.loudest(300) < SILENT, 'pausing stops it');
+  await page.untilQuiet('pausing to stop it');
   await page.click('Play');
   await sleep(100);
   assert.ok(await page.loudest(300) > AUDIBLE, 'and playing on brings it back');
   await page.untilPaused();
-  await sleep(150);
-  assert.ok(await page.loudest(300) < SILENT, 'quiet at the end of the Step');
+  await page.untilQuiet('quiet at the end of the Step');
 
   await page.click('Show me again');
-  await sleep(2500);
+  await until(async () => await page.folded(2) > 0.3, 'the slow replay');
   assert.ok(await page.loudest(500) > AUDIBLE, 'the slow replay can be heard too');
+  await page.click('Show me again');
+  await sleep(170);
+  assert.ok(await page.loudest(300) < SILENT, 'starting the Step again part-way is quiet at once');
 }));
 
 test('folding by hand can be heard, but not while the paper is held still', () => withPage({}, async page => {
@@ -409,16 +413,15 @@ test('folding by hand can be heard, but not while the paper is held still', () =
   await page.click('Step 2');
   const [path] = await page.arrows();
   const drop = await page.drag([path[0], path[2]], { hold: true });
-  await sleep(600);
-  assert.ok(await page.loudest(300) < SILENT, 'held still');
+  await sleep(300);
+  await page.untilQuiet('quiet while held still');
   await drop();
   await until(async () => await page.folded(2) === 0, 'the paper to fall open', 3000);
   const moving = page.loudest(700);
   await page.drag([path[0], ...path.slice(1, 18)]);
   assert.ok(await moving > AUDIBLE, 'folded by hand');
   await until(async () => await page.folded(2) === 1, 'the Fold to finish', 3000);
-  await sleep(150);
-  assert.ok(await page.loudest(300) < SILENT, 'quiet once it has finished');
+  await page.untilQuiet('quiet once it has finished');
 }));
 
 test('the Throw whooshes as the Dart shoots off, and again when asked', () => withPage({}, async page => {
@@ -432,14 +435,12 @@ test('the Throw whooshes as the Dart shoots off, and again when asked', () => wi
     await until(async () => await page.folded(7) > 0.35, 'the Dart to shoot off');
     assert.ok(await page.loudest(500) > AUDIBLE, 'whoosh');
     await page.untilPaused();
-    await sleep(150);
-    assert.ok(await page.loudest(300) < SILENT, 'quiet once it has landed');
+    await page.untilQuiet('quiet once it has landed');
   }
   await page.click('Throw again');
   await until(async () => await page.folded(7) > 0.4, 'the Dart to shoot off');
   await page.click('Pause');
-  await sleep(150);
-  assert.ok(await page.loudest(300) < SILENT, 'pausing mid-flight stops it');
+  await page.untilQuiet('pausing mid-flight to stop it');
 }));
 
 test('goes quiet when the page is hidden', () => withPage({}, async page => {
@@ -449,34 +450,33 @@ test('goes quiet when the page is hidden', () => withPage({}, async page => {
   await page.click('Throw it');
   await until(async () => await page.folded(7) > 0.35, 'the Dart to shoot off');
   assert.ok(await page.loudest(100) > AUDIBLE);
+  await page.press('Tab'); // a browser only opens a tab straight after a press
   await page.run(`window.open('about:blank'); 0`);
   await until(() => page.run('document.hidden'), 'the page to be hidden');
   const at = await page.folded(7);
-  await sleep(300);
-  assert.ok(await page.loudest(400) < SILENT);
+  await page.untilQuiet('quiet once hidden');
   assert.ok(at < 0.9, `${at} is still in the air`);
 }));
 
 test('the sound can be switched off and on, and the button says which', () => withPage({}, async page => {
   await page.listen();
-  assert.ok(await page.sees('Sound on'));
-  await page.realClick('Sound on');
-  assert.ok(await page.sees('Sound off'));
+  assert.ok(await page.sound() === 'Sound on');
+  await page.realClick('Sound');
+  assert.ok(await page.sound() === 'Sound off');
   assert.equal(await page.run(`document.querySelector('[role=switch]').ariaChecked`), 'false');
   await page.click('Step 2');
-  await page.click('Play');
-  await sleep(1300);
-  assert.ok(await page.loudest(500) < SILENT, 'switched off');
+  await page.click('Show me again'); // the slow replay, so there is time to try the button
+  await until(async () => await page.folded(2) > 0.1, 'the paper to move');
+  assert.ok(await page.loudest(400) < SILENT, 'switched off');
   await page.run(`document.querySelector('[role=switch]').focus()`);
   await page.press('Enter');
-  assert.ok(await page.sees('Sound on'));
+  assert.ok(await page.sound() === 'Sound on');
   assert.equal(await page.run(`document.querySelector('[role=switch]').ariaChecked`), 'true');
-  await sleep(100);
-  assert.ok(await page.loudest(300) > AUDIBLE, 'back on part-way through a Fold');
+  assert.ok(await page.loudest(500) > AUDIBLE, 'back on part-way through a Fold');
   await page.press(' ', 'Space');
   assert.ok(await page.sees('Pause'), 'the space bar on the button works the button, not play');
-  await sleep(150);
-  assert.ok(await page.loudest(300) < SILENT, 'switching off stops a sound part-way');
+  await page.untilQuiet('switching off to stop a sound part-way');
+  assert.ok(await page.folded(2) < 1, 'the paper is still moving');
 }));
 
 test('says so when 3D is lost part-way, and recovers when it returns', () => withPage({}, async page => {

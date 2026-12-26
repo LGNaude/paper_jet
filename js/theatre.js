@@ -53,9 +53,10 @@
     showAgain.textContent = words.showAgain;
     $('label span').textContent = words.pauseAfterStep;
     const mute = $('.sound');
+    mute.ariaLabel = words.sound;
     function showSound() {
       const is = sound.on ? 'soundOn' : 'soundOff';
-      mute.ariaChecked = sound.on;
+      mute.ariaChecked = sound.on; // the name stays the same, or a screen reader would say "Sound off, off"
       mute.querySelector('span').textContent = words[is];
       mute.querySelector('path').setAttribute('d', ICONS[is]);
     }
@@ -93,6 +94,7 @@
     function goTo(n, angle = { yaw: 0, pitch: 0 }, repeat = false) {
       const turned = spin.yaw || spin.pitch || swing;
       swungFrom = camera(); step = n; progress = 0; look = LOOK; pace = 1; held = null; tip = null; again = repeat;
+      sound.hush();
       spin = angle;
       swungFrom.yaw -= 360 * Math.round((swungFrom.yaw - cameraAt(jet, n, 0, again).yaw - spin.yaw) / 360); // the short way round
       swing = turned && pressedPlay && !waitsForThrow() ? 1 : 0; // only a running loop can swing it back
@@ -132,7 +134,7 @@
       if (flight) sound.whoosh(Math.max(0, forwardAt(flight, there) - forwardAt(flight, progress)) / passed); // not while drawn back
       else {
         const [from, to] = [progress, there].map(p => foldModel(jet, step, p).faces.flatMap(f => f.at));
-        sound.paper(Math.max(...to.map((p, i) => Math.hypot(...p.map((v, k) => v - from[i][k])))) / passed); // the fastest corner
+        sound.rustle(Math.max(...to.map((p, i) => Math.hypot(...p.map((v, k) => v - from[i][k])))) / passed); // the fastest corner
       }
       moved = now; progress = there;
     }
@@ -149,7 +151,7 @@
       const passed = sinceLast(now);
       if (look > 0) look -= passed; else moveTo(Math.min(1, progress + passed * pace / jet.steps[step].seconds));
       if (progress >= 1) {
-        if (step === last || pauses.checked) playing = false;
+        if (step === last || pauses.checked) stop();
         else { goTo(step + 1); playing = !waitsForThrow(); }
       }
       paint();
