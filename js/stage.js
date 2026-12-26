@@ -44,7 +44,7 @@
   }
 
   // Returns draw(what the Fold model returned, camera). After drawing, draw.project(point) says where a point of the
-  // paper is on the stage, in pixels.
+  // paper is on the stage, in pixels. draw.close() gives back the browser's drawing context, as only a few can be open.
   globalThis.stage = function stage(element, { back, picture, no3d }) {
     element.innerHTML = '<canvas role="img"></canvas><svg aria-hidden="true"></svg><p role="alert"></p>';
     const [canvas, svg, alert] = element.children;
@@ -56,6 +56,7 @@
       return () => {};
     }
     let uniforms = program(gl), latest;
+    draw.close = () => gl.getExtension('WEBGL_lose_context')?.loseContext();
     // Tablets drop the drawing context when the page sits in the background for a while.
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); show3d(false); });
     canvas.addEventListener('webglcontextrestored', () => { uniforms = program(gl); show3d(true); if (latest) draw(...latest); });

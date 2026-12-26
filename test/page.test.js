@@ -8,7 +8,7 @@ const { openPage, until, sleep } = require('./browser.js');
 const SILENT = 0.0005, AUDIBLE = 0.005; // about -66 and -46 decibels
 const URL_ON_DISK = pathToFileURL(join(__dirname, '..', 'index.html')).href;
 
-async function withPage(options, check) {
+async function atOpening(options, check) {
   const page = await openPage(URL_ON_DISK, options);
   // Everything is found the way a Learner or a screen reader finds it: by name, role and announced text.
   const button = name => `[...document.querySelectorAll('button')].find(b => (b.ariaLabel ?? b.textContent).startsWith('${name}'))`;
@@ -16,6 +16,16 @@ async function withPage(options, check) {
     ...page,
     sees: name => page.run(`!!${button(name)}`),
     click: name => page.run(`${button(name)}.click()`),
+    // A real click, which lands on whatever is on top.
+    tap: async name => page.drag([await page.run(`(() => { const b = ${button(name)}; b.scrollIntoView({ block: 'nearest' });
+      const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`)]),
+    focused: () => page.run(`document.activeElement.ariaLabel ?? document.activeElement.textContent`),
+    tabTo: async name => { for (let i = 0; i < 20 && !(await page.run(`document.activeElement === ${button(name)}`)); i++) await page.press('Tab'); },
+    // As if more Jets were finished: the Dart again, under other names and colours. Seen on the next visit to the opening screen.
+    addJets: names => page.run(`${JSON.stringify(names)}.forEach((name, i) => {
+      jets.push({ ...classicDart, id: name, back: [[.2, .6, .9], [.3, .7, .4], [.6, .4, .8], [.95, .7, .2]][i] });
+      words.jets[name] = { ...words.jets['classic-dart'], name };
+    })`),
     announced: () => page.run(`document.querySelector('[aria-live]').innerText`),
     togglePause: () => page.run(`document.querySelector('input[type=checkbox]').click()`),
     untilPaused: () => until(async () => !(await page.run(`!!${button('Pause')}`)), 'the pause after a Step', 15000),
@@ -23,8 +33,6 @@ async function withPage(options, check) {
     dots: () => page.run(`[...document.querySelectorAll('.stage circle')].map(c => { const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })`),
     arrows: () => page.run(`(() => { const { x, y } = document.querySelector('.stage').getBoundingClientRect();
       return [...document.querySelectorAll('.arrow:not(.under)')].map(a => [...a.points].map(p => [p.x + x, p.y + y])); })()`),
-    // A real click, which lands on whatever is on top.
-    realClick: async name => page.drag([await page.run(`(() => { const r = ${button(name)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`)]),
     sound: () => page.run(`document.querySelector('[role=switch]').innerText`),
     // Taps whatever the page sends to the speakers. Call it before the first press.
     listen: () => page.run(`(() => { const { connect } = AudioNode.prototype; window.heard = [];
@@ -39,6 +47,16 @@ async function withPage(options, check) {
       return most; })()`),
     // Gives a sound a moment to fade, however busy the computer is, but not long enough for a Fold to run its course.
     untilQuiet: what => until(async () => await learner.loudest(300) < SILENT, what, 1000),
+    // How many frames of animation are asked for in five frames' time.
+    frames: () => page.run(`(async () => {
+      const ask = window.requestAnimationFrame; let asked = 0;
+      window.requestAnimationFrame = f => { asked++; return ask(f); };
+      for (let i = 0; i < 5; i++) await new Promise(ask);
+      window.requestAnimationFrame = ask;
+      return asked;
+    })()`),
+    // The stage alone. The browser does not always draw the page's background exactly the same way twice.
+    stagePicture: async () => page.screenshot(await page.run(`(() => { const { x, y, width, height } = document.querySelector('.stage').getBoundingClientRect(); return { x, y, width, height }; })()`)),
     folded: step => page.run(`parseFloat(document.querySelectorAll('.timeline b')[${step - 1}].style.width) / 100`),
   };
   try {
@@ -48,8 +66,93 @@ async function withPage(options, check) {
   } finally { await page.close(); }
 }
 
+const REDUCED = { flags: ['--force-prefers-reduced-motion'] };
+
+// Most checks are about the Theatre, so they start by choosing the Dart.
+const withPage = (options, check) => atOpening(options, async page => { await page.tap('Classic Dart'); await check(page); });
+
+// For checks that listen. The Dart is chosen by script, so the Learner has not pressed anything yet.
+const withSound = check => atOpening({}, async page => { await page.listen(); await page.click('Classic Dart'); await check(page); });
+
 // Three browsers at a time: each check has its own, and playing the Dart takes as long as it takes.
 describe('page', { concurrency: 3 }, () => {
+
+test('opens on the finished Jets, and tapping one opens its first Step', () => atOpening({}, async page => {
+  const jets = await page.run(`[...document.querySelectorAll('li')].map(li => li.innerText)`);
+  assert.equal(jets.length, 1, 'only finished Jets');
+  for (const says of [/Classic Dart/, /fast and straight/, /Easy/, /Start here/i]) assert.match(jets[0], says);
+  assert.ok(await page.frames() > 0, 'the Jet is flying');
+  await page.tap('Classic Dart');
+  assert.equal(await page.frames(), 0, 'and stops once the Theatre opens');
+  assert.match(await page.announced(), /A4/);
+  assert.ok(await page.sees('Step 7'));
+  await page.tap('Play');
+  assert.match(await page.announced(), /Step 1 of 7/);
+}));
+
+test('credits say where the designs come from', () => atOpening({}, async page => {
+  const credit = () => page.run(`[...document.querySelectorAll('p')].find(p => /Fold.N Fly/.test(p.textContent)).checkVisibility()`);
+  assert.equal(await credit(), false);
+  for (let i = 0; i < 9 && !/^Who designed/.test(await page.focused()); i++) await page.press('Tab');
+  await page.press('Enter');
+  assert.equal(await credit(), true);
+}));
+
+test('Jets fly on the opening screen, and hold still with reduced motion on', async () => {
+  const pictures = async page => { const seen = new Set(); for (let i = 0; i < 6; i++) { seen.add(await page.screenshot()); await sleep(200); } return seen.size; };
+  await atOpening({}, async page => assert.ok(await pictures(page) > 3, 'flying'));
+  await atOpening(REDUCED, async page => assert.equal(await pictures(page), 1, 'still'));
+});
+
+test('goes in, out and in again from the keyboard, leaving nothing running behind', () => atOpening(REDUCED, async page => {
+  await page.tabTo('Classic Dart');
+  for (const visit of ['first', 'second']) {
+    await page.press('Enter');
+    assert.equal(await page.focused(), 'Classic Dart', 'lands on the heading');
+    assert.match(await page.run(`document.getElementById(document.activeElement.getAttribute('aria-describedby')).innerText`), /A4/);
+    await page.press(' ', 'Space');
+    assert.ok(await page.sees('Pause'), `${visit} visit: the space bar plays`);
+    await page.run(`window.old = document.querySelector('canvas').getContext('webgl')`);
+    await page.tabTo('All jets');
+    await page.press('Enter');
+    assert.match(await page.focused(), /Pick a jet/);
+    assert.equal(await page.run(`document.title`), 'Paper Jets');
+    assert.equal(await page.run(`old.isContextLost()`), true, 'gives its drawing context back');
+    await page.press(' ', 'Space');
+    assert.equal(await page.frames(), 0, 'nothing is still being animated');
+    await page.run(`window.old = document.querySelector('canvas').getContext('webgl')`);
+    await page.tabTo('Classic Dart');
+  }
+  await page.press('Enter');
+  assert.equal(await page.run(`old.isContextLost()`), true, 'so do the flying Jets');
+}));
+
+test('can leave while the paper is being held', () => withPage({}, async page => {
+  await page.click('Step 2');
+  const [path] = await page.arrows();
+  const drop = await page.drag([path[0], path[17]], { hold: true });
+  await page.tabTo('All jets');
+  await page.press('Enter');
+  await drop();
+  await page.tap('Classic Dart');
+  assert.match(await page.announced(), /A4/);
+  assert.equal(await page.folded(1), 0);
+}));
+
+test('offers another Jet after the Throw, once there is one', () => withPage(REDUCED, async page => {
+  const offered = () => page.run(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Fold another jet' && b.checkVisibility())`);
+  const land = async () => { await page.click('Step 7'); assert.equal(await offered(), false); await page.click('Throw it'); await page.untilPaused(); };
+  await land();
+  assert.equal(await offered(), false, 'the Dart is the only Jet');
+  await page.addJets(['Second Jet']);
+  await page.tap('All jets');
+  await page.tap('Second Jet');
+  assert.equal(await page.focused(), 'Second Jet');
+  await land();
+  assert.equal(await offered(), true);
+  await page.tap('Fold another jet');
+  assert.ok(await page.sees('Second Jet') && await page.sees('Classic Dart'));
+}));
 
 test('holds still and says what paper to use until the Learner presses play', () => withPage({}, async page => {
   assert.match(await page.announced(), /A4/);
@@ -95,13 +198,8 @@ test('the space bar plays and pauses, however fast it is pressed', () => withPag
   assert.ok(await page.sees('Pause'));
   await page.press(' ', 'Space');
   assert.ok(await page.sees('Play'));
-  const loops = await page.run(`(async () => {
-    const ask = window.requestAnimationFrame; let asked = 0;
-    for (let i = 0; i < 9; i++) document.querySelector('.play').click();
-    window.requestAnimationFrame = f => { asked++; return ask(f); };
-    for (let i = 0; i < 5; i++) await new Promise(ask);
-    return asked / 5;
-  })()`);
+  await page.run(`for (let i = 0; i < 9; i++) document.querySelector('.play').click()`);
+  const loops = await page.frames() / 5;
   assert.ok(loops <= 1.2, `${loops} animations are running at once`);
 }));
 
@@ -255,21 +353,60 @@ test('play takes over from a drag, and a drag takes over from play', () => withP
   await until(async () => await page.folded(3) === 1, 'the Fold to finish', 3000);
 }));
 
-for (const [width, height] of [[375, 667], [375, 553], [667, 375], [768, 1024], [1280, 800]]) {
+const SIZES = [[375, 667], [375, 553], [667, 375], [768, 1024], [1280, 800]];
+for (const [width, height] of SIZES) {
+  test(`the opening screen fits ${width} by ${height} with one Jet and with five`, () => atOpening({ width, height, ...REDUCED }, async page => {
+    const check = async count => {
+      const { cards, credits, ...seen } = await page.run(`(() => {
+        const box = e => { const { left, right, top, bottom, width, height } = e.getBoundingClientRect(); return { left, right, top: top + scrollY, bottom: bottom + scrollY, width, height }; };
+        return { cards: [...document.querySelectorAll('li button')].map(b => ({ ...box(b), sky: box(b.querySelector('canvas')), cut: b.scrollWidth > b.clientWidth })),
+          credits: box(document.querySelector('summary')), sideways: document.documentElement.scrollWidth > ${width} };
+      })()`);
+      assert.equal(cards.length, count);
+      assert.equal(seen.sideways, false, 'no sideways scrolling');
+      cards.forEach((c, i) => {
+        assert.ok(c.left >= 0 && c.right <= width && !c.cut, `Jet ${i + 1} fits across`);
+        assert.ok(c.sky.height >= 130 && c.sky.width >= 200, `Jet ${i + 1} has room to fly: ${JSON.stringify(c.sky)}`);
+        assert.ok(c.bottom <= credits.top, 'credits are clear of the Jets');
+      });
+      assert.ok(credits.height >= 48);
+      if (count === 1 || height >= 800 && width > 1000) assert.ok(credits.bottom <= height, 'all in view without scrolling');
+    };
+    await check(1);
+    await page.addJets(['Nakamura Lock', 'The Buzz', 'Stunt Plane', 'Glider']);
+    await page.tap('Classic Dart');
+    await page.tap('All jets');
+    await check(5);
+    await page.tap('Nakamura Lock'); // the longest name
+    assert.ok(await page.run(`document.querySelector('.sound').getBoundingClientRect().right <= ${width} && document.documentElement.scrollWidth <= ${width}`), 'a long name leaves room for the buttons');
+    await page.tap('All jets');
+    await page.tap('Glider');
+    assert.equal(await page.focused(), 'Glider');
+    assert.equal(await page.run('scrollY'), 0);
+    await page.click('Step 7');
+    await page.click('Throw it');
+    await page.untilPaused();
+    const offer = await page.run(`(() => { const r = [...document.querySelectorAll('button')].find(b => b.textContent === 'Fold another jet').getBoundingClientRect();
+      return r.height >= 48 && r.left >= 0 && r.right <= ${width} && r.bottom <= innerHeight; })()`);
+    assert.ok(offer, '"Fold another jet" fits too');
+  }));
+}
+
+for (const [width, height] of SIZES) {
   test(`fits ${width} by ${height} with controls big enough for busy hands`, () => withPage({ width, height }, async page => {
     const heights = new Set();
     for (const go of ['Step 5', 'Step 7', 'It dived', 'It stalled', 'It turned']) {
     await page.click(go);
     const problems = await page.run(`[...document.querySelectorAll('button, label')].filter(e => e.checkVisibility()).map(e => [e.ariaLabel ?? e.textContent, e.getBoundingClientRect()])
-      .filter(([, r]) => r.height < 48 || r.width < 44 || r.left < 0 || r.right > innerWidth || r.bottom > innerHeight).map(([n, r]) => n + JSON.stringify(r))`);
+      .filter(([, r]) => r.height < 48 || r.width < 44 || r.left < 0 || r.right > ${width} || r.bottom > innerHeight).map(([n, r]) => n + JSON.stringify(r))`);
     assert.deepEqual(problems, [], go);
-    assert.ok(await page.run(`document.documentElement.scrollWidth <= innerWidth`), 'no sideways scrolling');
+    assert.ok(await page.run(`document.documentElement.scrollWidth <= ${width}`), 'no sideways scrolling');
     assert.ok(await page.run(`document.querySelector('canvas').clientHeight >= 190`), 'the paper has room');
     assert.ok(await page.run(`document.querySelector('.why').getBoundingClientRect().bottom <= document.querySelector('.controls').getBoundingClientRect().top`), `${go}: the words clear the controls`);
     heights.add(await page.run(`document.querySelector('.stage').clientHeight`));
     }
     assert.equal(heights.size, 1, 'the paper does not jump about when the words change');
-    await page.realClick('Sound');
+    await page.tap('Sound');
     assert.ok(await page.sound() === 'Sound off', 'nothing lies over the sound button');
     assert.deepEqual(await page.run(`(() => { const b = document.querySelector('[role=switch]').getBoundingClientRect(), text = document.createRange();
       return [...document.querySelectorAll('h1, .count, h2')].filter(e => { text.selectNodeContents(e); const a = text.getBoundingClientRect(); return a.right > b.left && a.top < b.bottom; }).map(e => e.textContent); })()`), [], 'nor it over the words');
@@ -313,18 +450,17 @@ test('the Throw flies fast and straight across the stage, and again when asked',
 test('the view stays put while the Dart flies, and can be spun once it has landed', () => withPage({}, async page => {
   await page.click('Step 7');
   assert.ok(!(await page.run(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Show me again').checkVisibility()`)), '"Throw again" does it here');
-  const before = await page.screenshot();
+  const before = await page.stagePicture();
   await page.drag([[60, 120], [260, 120]]);
-  assert.equal(await page.screenshot(), before);
+  assert.equal(await page.stagePicture(), before);
   await page.click('Throw it');
   await page.untilPaused();
-  const paper = { x: 0, y: 60, width: 1280, height: 460 }; // not the words, whose edges can be drawn a shade differently
-  const landed = await page.screenshot(paper);
+  const landed = await page.stagePicture();
   await page.drag([[60, 120], [260, 120]]);
-  assert.notEqual(await page.screenshot(paper), landed);
+  assert.notEqual(await page.stagePicture(), landed);
   await page.click('Throw again');
   await page.untilPaused();
-  assert.equal(await page.screenshot(paper), landed, 'back to the good angle');
+  assert.equal(await page.stagePicture(), landed, 'back to the good angle');
 }));
 
 test('Trim tips say how to fix a Dart that dives, stalls or turns', () => withPage({}, async page => {
@@ -339,13 +475,10 @@ test('Trim tips say how to fix a Dart that dives, stalls or turns', () => withPa
   }
   await page.press('Enter');
   assert.equal(await page.announced(), how, 'pressing a tip again brings back how to throw');
-  // A real click, which lands on whatever is on top.
-  const middle = await page.run(`(() => { const r = [...document.querySelectorAll('button')].find(b => b.textContent === 'It stalled').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-  await page.drag([middle]);
+  await page.tap('It stalled');
   assert.match(await page.announced(), /both wings down/, 'nothing lies over the tips');
 }));
 
-const REDUCED = { flags: ['--force-prefers-reduced-motion'] };
 async function holdsBeforeTheThrow(page, how) {
   assert.match(await page.announced(), /Step 7 of 7/, how);
   assert.ok(await page.sees('Throw it'), how);
@@ -377,8 +510,7 @@ test('with reduced motion, playing straight through stops before the Throw', () 
   await holdsBeforeTheThrow(page, 'playing straight through');
 }));
 
-test('soft paper sounds follow the Folds and stop when the paper does', () => withPage({}, async page => {
-  await page.listen();
+test('soft paper sounds follow the Folds and stop when the paper does', () => withSound(async page => {
   await page.click('Play'); // by script, so not a press by the Learner
   await sleep(1200);
   assert.ok(await page.folded(1) > 0, 'the paper is moving');
@@ -408,8 +540,7 @@ test('soft paper sounds follow the Folds and stop when the paper does', () => wi
   assert.ok(await page.loudest(300) < SILENT, 'starting the Step again part-way is quiet at once');
 }));
 
-test('folding by hand can be heard, but not while the paper is held still', () => withPage({}, async page => {
-  await page.listen();
+test('folding by hand can be heard, but not while the paper is held still', () => withSound(async page => {
   await page.click('Step 2');
   const [path] = await page.arrows();
   const drop = await page.drag([path[0], path[2]], { hold: true });
@@ -424,8 +555,7 @@ test('folding by hand can be heard, but not while the paper is held still', () =
   await page.untilQuiet('quiet once it has finished');
 }));
 
-test('the Throw whooshes as the Dart shoots off, and again when asked', () => withPage({}, async page => {
-  await page.listen();
+test('the Throw whooshes as the Dart shoots off, and again when asked', () => withSound(async page => {
   await page.press('Tab');
   await page.click('Step 7');
   for (const name of ['Throw it', 'Throw again']) {
@@ -443,8 +573,7 @@ test('the Throw whooshes as the Dart shoots off, and again when asked', () => wi
   await page.untilQuiet('pausing mid-flight to stop it');
 }));
 
-test('goes quiet when the page is hidden', () => withPage({}, async page => {
-  await page.listen();
+test('goes quiet when the page is hidden', () => withSound(async page => {
   await page.press('Tab');
   await page.click('Step 7');
   await page.click('Throw it');
@@ -458,10 +587,9 @@ test('goes quiet when the page is hidden', () => withPage({}, async page => {
   assert.ok(at < 0.9, `${at} is still in the air`);
 }));
 
-test('the sound can be switched off and on, and the button says which', () => withPage({}, async page => {
-  await page.listen();
+test('the sound can be switched off and on, and the button says which', () => withSound(async page => {
   assert.ok(await page.sound() === 'Sound on');
-  await page.realClick('Sound');
+  await page.tap('Sound');
   assert.ok(await page.sound() === 'Sound off');
   assert.equal(await page.run(`document.querySelector('[role=switch]').ariaChecked`), 'false');
   await page.click('Step 2');
@@ -479,6 +607,22 @@ test('the sound can be switched off and on, and the button says which', () => wi
   assert.ok(await page.folded(2) < 1, 'the paper is still moving');
 }));
 
+test('leaving the Theatre stops its sound, and coming back keeps the sound as it was set', () => withSound(async page => {
+  await page.press('Tab');
+  await page.click('Play');
+  await page.click('Show me again'); // the slow replay, so the paper is sure to be moving still
+  await until(async () => await page.folded(1) > 0.1, 'the paper to move');
+  assert.ok(await page.loudest(400) > AUDIBLE);
+  await page.tap('All jets');
+  await page.untilQuiet('leaving to stop it');
+  assert.ok(await page.loudest(1000) < SILENT, 'and the Jets on the opening screen make no sound');
+  await page.tap('Classic Dart');
+  await page.tap('Sound');
+  await page.tap('All jets');
+  await page.tap('Classic Dart');
+  assert.equal(await page.sound(), 'Sound off');
+}));
+
 test('says so when 3D is lost part-way, and recovers when it returns', () => withPage({}, async page => {
   const message = () => page.run(`document.querySelector('[role=alert]')?.innerText ?? ''`);
   assert.equal(await message(), '');
@@ -488,7 +632,9 @@ test('says so when 3D is lost part-way, and recovers when it returns', () => wit
   await until(async () => await message() === '', 'the paper to return');
 }));
 
-test('says so when the browser cannot draw 3D', () => withPage({ flags: ['--disable-3d-apis'] }, async page => {
+test('says so when the browser cannot draw 3D', () => atOpening({ flags: ['--disable-3d-apis'] }, async page => {
+  assert.match(await page.run(`document.querySelector('li').innerText`), /3D/);
+  await page.tap('Classic Dart');
   assert.match(await page.run(`document.querySelector('[role=alert]').innerText`), /3D/);
 }));
 
