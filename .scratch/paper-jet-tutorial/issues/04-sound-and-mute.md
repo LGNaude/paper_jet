@@ -25,3 +25,7 @@ until the Learner has pressed something, and can be muted at any time.
   listen; loudness and pitch are numbers in `js/sound.js`. Not tried on a real tablet or phone, or with a real screen reader. The sound
   follows how fast the paper moves and fades out by itself once it stops. Browsers may keep the very first drag by touch
   silent until the finger lifts. The choice of sound on or off lasts until the page is reloaded.
+
+- 2026-12-26: The owner found the continuous crackle wrong and asked for something like an ebook page turn. From four
+  prototyped sounds they chose a mix: a swish, a soft pat as the paper lands, then the crease being pressed. Each Fold
+  now makes that one short sound; opening or lifting paper makes only the swish. The whoosh is unchanged.

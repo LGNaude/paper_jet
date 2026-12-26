@@ -510,49 +510,50 @@ test('with reduced motion, playing straight through stops before the Throw', () 
   await holdsBeforeTheThrow(page, 'playing straight through');
 }));
 
-test('soft paper sounds follow the Folds and stop when the paper does', () => withSound(async page => {
+test('each Fold makes one short sound as the paper lands, and is quiet otherwise', () => withSound(async page => {
   await page.click('Play'); // by script, so not a press by the Learner
-  await sleep(1200);
-  assert.ok(await page.folded(1) > 0, 'the paper is moving');
-  assert.ok(await page.loudest(300) < SILENT, 'no sound before the first press');
+  await until(async () => await page.folded(1) > 0.35, 'the paper to move');
+  assert.ok(await page.loudest(800) < SILENT, 'no sound before the first press');
   await page.click('Pause');
 
   await page.press('Tab');
   assert.ok(await page.loudest(300) < SILENT, 'a press alone makes no sound');
   await page.click('Step 2'); // plays, now that play has been pressed
-  assert.ok(await page.loudest(700) < SILENT, 'quiet while the crease and arrow are shown');
-  await sleep(700);
-  const fold = await page.loudest(800);
+  assert.ok(await page.loudest(1800) < SILENT, 'quiet while the crease is shown and the paper sets off');
+  assert.ok(await page.folded(2) > 0.1, 'though it is moving');
+  await until(async () => await page.folded(2) > 0.9, 'the paper to land');
+  const fold = await page.loudest(500);
   assert.ok(fold > AUDIBLE && fold < 0.2, `${fold} is soft but can be heard`);
-  await page.click('Pause');
-  await page.untilQuiet('pausing to stop it');
-  await page.click('Play');
-  await sleep(100);
-  assert.ok(await page.loudest(300) > AUDIBLE, 'and playing on brings it back');
-  await page.untilPaused();
-  await page.untilQuiet('quiet at the end of the Step');
+  await sleep(600);
+  assert.ok(await page.loudest(500) < SILENT, 'then it is over');
 
   await page.click('Show me again');
-  await until(async () => await page.folded(2) > 0.3, 'the slow replay');
-  assert.ok(await page.loudest(500) > AUDIBLE, 'the slow replay can be heard too');
+  await until(async () => await page.folded(2) > 0.98, 'the slow replay to land', 12000);
+  assert.ok(await page.loudest(300) > AUDIBLE, 'the slow replay can be heard too');
   await page.click('Show me again');
-  await sleep(170);
-  assert.ok(await page.loudest(300) < SILENT, 'starting the Step again part-way is quiet at once');
+  await sleep(100);
+  assert.ok(await page.loudest(300) < SILENT, 'starting the Step again cuts it short');
 }));
 
-test('folding by hand can be heard, but not while the paper is held still', () => withSound(async page => {
+test('playing straight through does not cut the sound of a Fold short', () => withSound(async page => {
+  await page.press('Tab');
+  await page.togglePause();
+  await page.click('Play');
+  await page.click('Step 2');
+  await until(async () => /Step 3/.test(await page.announced()), 'the next Step');
+  assert.ok(await page.loudest(300) > AUDIBLE, 'the crease is still being pressed');
+}));
+
+test('folding by hand sounds once it is let go, and not while the paper is held', () => withSound(async page => {
   await page.click('Step 2');
   const [path] = await page.arrows();
-  const drop = await page.drag([path[0], path[2]], { hold: true });
-  await sleep(300);
-  await page.untilQuiet('quiet while held still');
+  const held = page.loudest(500);
+  const drop = await page.drag([path[0], ...path.slice(1, 18)], { hold: true });
+  assert.ok(await held < SILENT, 'quiet in the hand');
+  const landing = page.loudest(500);
   await drop();
-  await until(async () => await page.folded(2) === 0, 'the paper to fall open', 3000);
-  const moving = page.loudest(700);
-  await page.drag([path[0], ...path.slice(1, 18)]);
-  assert.ok(await moving > AUDIBLE, 'folded by hand');
+  assert.ok(await landing > AUDIBLE, 'heard as it lands');
   await until(async () => await page.folded(2) === 1, 'the Fold to finish', 3000);
-  await page.untilQuiet('quiet once it has finished');
 }));
 
 test('the Throw whooshes as the Dart shoots off, and again when asked', () => withSound(async page => {
@@ -592,27 +593,30 @@ test('the sound can be switched off and on, and the button says which', () => wi
   await page.tap('Sound');
   assert.ok(await page.sound() === 'Sound off');
   assert.equal(await page.run(`document.querySelector('[role=switch]').ariaChecked`), 'false');
-  await page.click('Step 2');
-  await page.click('Show me again'); // the slow replay, so there is time to try the button
-  await until(async () => await page.folded(2) > 0.1, 'the paper to move');
-  assert.ok(await page.loudest(400) < SILENT, 'switched off');
+  await page.click('Step 7');
+  await page.click('Throw it');
+  await until(async () => await page.folded(7) > 0.35, 'the Dart to shoot off');
+  assert.ok(await page.loudest(200) < SILENT, 'switched off');
+  await page.untilPaused();
   await page.run(`document.querySelector('[role=switch]').focus()`);
   await page.press('Enter');
   assert.ok(await page.sound() === 'Sound on');
   assert.equal(await page.run(`document.querySelector('[role=switch]').ariaChecked`), 'true');
-  assert.ok(await page.loudest(500) > AUDIBLE, 'back on part-way through a Fold');
+  await page.click('Throw again');
+  await until(async () => await page.folded(7) > 0.35, 'the Dart to shoot off');
+  assert.ok(await page.loudest(100) > AUDIBLE, 'back on');
   await page.press(' ', 'Space');
   assert.ok(await page.sees('Pause'), 'the space bar on the button works the button, not play');
   await page.untilQuiet('switching off to stop a sound part-way');
-  assert.ok(await page.folded(2) < 1, 'the paper is still moving');
+  assert.ok(await page.folded(7) < 1, 'the Dart is still flying');
 }));
 
 test('leaving the Theatre stops its sound, and coming back keeps the sound as it was set', () => withSound(async page => {
   await page.press('Tab');
-  await page.click('Play');
-  await page.click('Show me again'); // the slow replay, so the paper is sure to be moving still
-  await until(async () => await page.folded(1) > 0.1, 'the paper to move');
-  assert.ok(await page.loudest(400) > AUDIBLE);
+  await page.click('Step 7');
+  await page.click('Throw it');
+  await until(async () => await page.folded(7) > 0.35, 'the Dart to shoot off');
+  assert.ok(await page.loudest(100) > AUDIBLE);
   await page.tap('All jets');
   await page.untilQuiet('leaving to stop it');
   assert.ok(await page.loudest(1000) < SILENT, 'and the Jets on the opening screen make no sound');

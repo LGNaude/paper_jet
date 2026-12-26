@@ -1,25 +1,48 @@
-// Soft paper sounds and the whoosh of a Throw, made here from random noise, so there is nothing to load.
-// Movement makes the sound: each call says how fast something is moving now, and without another call soon after, it
-// fades out by itself. So nothing that stops the paper, or the page, can leave a sound running.
+// The sounds of a Fold and the whoosh of a Throw, made here from random noise, so there is nothing to load.
 {
-  const HOLD = 0.1; // seconds a sound carries on after the last movement; long enough to bridge a slow frame
+  const HOLD = 0.1; // seconds the whoosh carries on after the last movement; long enough to bridge a slow frame
+  const PAT = 0.24; // seconds from the start of a Fold's swish to the pat of the paper landing
   let context, paper, air, on = true;
 
-  // Two seconds of noise, played round and round through a filter that lets one band of it by. crackles: how many
-  // times a second it jumps and dies away, as paper does; none for a steady rush of air.
-  function voice({ crackles, pitch, Q }) {
-    const rate = context.sampleRate, buffer = context.createBuffer(1, rate * 2, rate), wave = buffer.getChannelData(0);
-    let crackle = 0;
-    for (let i = 0; i < wave.length; i++) {
-      crackle = Math.random() < crackles / rate ? Math.random() ** 2 : crackle * (1 - 60 / rate);
-      wave[i] = (Math.random() * 2 - 1) * (crackles ? 0.15 + crackle : 1);
-    }
-    const source = new AudioBufferSourceNode(context, { buffer, loop: true });
-    const filter = new BiquadFilterNode(context, { type: 'bandpass', frequency: pitch, Q });
+  const noise = seconds => {
+    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * seconds), context.sampleRate), wave = buffer.getChannelData(0);
+    for (let i = 0; i < wave.length; i++) wave[i] = Math.random() * 2 - 1;
+    return buffer;
+  };
+
+  // A steady rush of air, silent until it is turned up.
+  function rush() {
+    const source = new AudioBufferSourceNode(context, { buffer: noise(2), loop: true });
+    const filter = new BiquadFilterNode(context, { type: 'bandpass', frequency: 500, Q: 0.8 });
     const volume = new GainNode(context, { gain: 0 });
     source.connect(filter).connect(volume).connect(context.destination);
     source.start();
     return { filter, volume: volume.gain };
+  }
+
+  // One short puff, so many seconds from now. shape: points of [seconds, loudness, pitch in hertz], joined by smooth curves.
+  function puff(wait, { shape, type = 'bandpass', Q = 0.7 }) {
+    const start = context.currentTime + wait, seconds = shape.at(-1)[0];
+    const curve = k => Float32Array.from({ length: 200 }, (_, i) => {
+      const t = i / 199 * seconds, n = Math.max(1, shape.findIndex(p => p[0] >= t)), a = shape[n - 1], b = shape[n];
+      const u = (t - a[0]) / (b[0] - a[0]);
+      return a[k] + (b[k] - a[k]) * u * u * (3 - 2 * u);
+    });
+    const source = new AudioBufferSourceNode(context, { buffer: noise(seconds) });
+    const filter = new BiquadFilterNode(context, { type, Q }), volume = new GainNode(context, { gain: 0 });
+    volume.gain.setValueCurveAtTime(curve(1), start, seconds);
+    filter.frequency.setValueCurveAtTime(curve(2), start, seconds);
+    source.connect(filter).connect(volume).connect(paper);
+    source.start(start);
+  }
+  const swish = () => puff(0, { shape: [[0, 0, 900], [0.09, 0.26, 2200], [0.3, 0, 1300]] });
+  const pat = () => puff(PAT, { type: 'lowpass', shape: [[0, 0, 500], [0.015, 0.55, 420], [0.14, 0, 180]] });
+  const press = () => puff(PAT + 0.16, { Q: 1.2, shape: [[0, 0, 2200], [0.12, 0.2, 3000], [0.42, 0, 4200]] }); // a thumb along the crease
+
+  // Everything paper goes through here, so that one volume can silence it.
+  function newPaper() {
+    paper = new GainNode(context);
+    paper.connect(context.destination);
   }
 
   // Browsers allow sound only from a press, and may take it away again later (a phone call, say), so every press asks.
@@ -27,38 +50,42 @@
     if (!e.isTrusted || !globalThis.AudioContext) return;
     if (!context) {
       context = new AudioContext();
-      paper = voice({ crackles: 45, pitch: 2600, Q: 0.6 });
-      air = voice({ crackles: 0, pitch: 500, Q: 0.8 });
+      newPaper();
+      air = rush();
     }
     if (context.state !== 'running') context.resume().catch(() => {}); // refused: stay silent and ask at the next press
   }
   for (const press of ['mousedown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(press, wake, true);
 
   const ready = () => on && context?.state === 'running';
-  function play({ volume }, loudness) {
-    const now = context.currentTime;
-    volume.cancelScheduledValues(now);
-    volume.setTargetAtTime(loudness, now, 0.03);
-    volume.setTargetAtTime(0, now + HOLD, 0.03);
-  }
 
   globalThis.sound = {
-    // speed: millimetres a second. The square root keeps a slow replay loud enough to hear.
-    rustle(speed) {
-      if (ready()) play(paper, 0.5 * Math.sqrt(Math.min(1, speed / 250)));
+    lead: PAT, // how long before the paper lands to call fold() or turn()
+    // Paper folded shut: a swish, a soft pat as it lands, and the crease pressed.
+    fold() {
+      if (ready()) { swish(); pat(); press(); }
     },
+    // Paper opened or lifted: just the swish.
+    turn() {
+      if (ready()) swish();
+    },
+    // speed: millimetres a second. Fades out by itself unless called again soon, so a Throw that stops cannot leave it running.
     whoosh(speed) {
       if (!ready()) return;
-      const rush = Math.min(1, speed / 5000);
-      play(air, 0.35 * rush ** 1.5);
-      air.filter.frequency.setTargetAtTime(400 + 1000 * rush, context.currentTime, 0.05);
+      const rush = Math.min(1, speed / 5000), now = context.currentTime;
+      air.volume.cancelScheduledValues(now);
+      air.volume.setTargetAtTime(0.35 * rush ** 1.5, now, 0.03);
+      air.volume.setTargetAtTime(0, now + HOLD, 0.03);
+      air.filter.frequency.setTargetAtTime(400 + 1000 * rush, now, 0.05);
     },
-    // Silences everything at once, until something moves again.
+    // Silences everything at once, until the next sound.
     hush() {
-      for (const { volume } of context ? [paper, air] : []) {
+      if (!context) return;
+      for (const volume of [paper.gain, air.volume]) {
         volume.cancelScheduledValues(context.currentTime);
         volume.setTargetAtTime(0, context.currentTime, 0.015);
       }
+      newPaper(); // what was playing fades with the old one
     },
     get on() { return on; },
     set on(value) { on = value; if (!on) this.hush(); },

@@ -99,7 +99,6 @@
     function goTo(n, angle = { yaw: 0, pitch: 0 }, repeat = false) {
       const turned = spin.yaw || spin.pitch || swing;
       swungFrom = camera(); step = n; progress = 0; look = LOOK; pace = 1; held = null; tip = null; again = repeat;
-      sound.hush();
       spin = angle;
       swungFrom.yaw -= 360 * Math.round((swungFrom.yaw - cameraAt(jet, n, 0, again).yaw - spin.yaw) / 360); // the short way round
       swing = turned && pressedPlay && !waitsForThrow() ? 1 : 0; // only a running loop can swing it back
@@ -134,13 +133,23 @@
       }
     }
 
+    // A Fold that opens again lands twice: once shut, once open. Only paper pressed shut gets the sound of a crease.
+    const landings = () => { const { via } = jet.steps[step]; return via ? [via.at, 1] : [1]; };
+    function land(at) {
+      const { crease, via } = jet.steps[step];
+      if (crease && !(via && at === 1)) sound.fold(); else sound.turn();
+    }
+
     // Moves the Step on, or back, and lets it be heard. Jumps to another Step do not come through here, so are silent.
-    function moveTo(there) {
+    // rate: progress a second, to start the sound of a Fold just ahead of its landing; none while the paper is held.
+    function moveTo(there, rate = 0) {
       const now = performance.now(), passed = Math.min(0.05, Math.max(0.008, (now - moved) / 1000)), { flight } = jet.steps[step];
       if (flight) sound.whoosh(Math.max(0, forwardAt(flight, there) - forwardAt(flight, progress)) / passed); // not while drawn back
       else {
-        const [from, to] = [progress, there].map(p => foldModel(jet, step, p).faces.flatMap(f => f.at));
-        sound.rustle(Math.max(...to.map((p, i) => Math.hypot(...p.map((v, k) => v - from[i][k])))) / passed); // the fastest corner
+        for (const at of rate ? landings() : []) {
+          const cue = at - sound.lead * rate;
+          if (progress < cue && there >= cue) land(at);
+        }
       }
       moved = now; progress = there;
     }
@@ -155,7 +164,8 @@
 
     function tick(now) {
       const passed = sinceLast(now);
-      if (look > 0) look -= passed; else moveTo(Math.min(1, progress + passed * pace / jet.steps[step].seconds));
+      const rate = pace / jet.steps[step].seconds;
+      if (look > 0) look -= passed; else moveTo(Math.min(1, progress + passed * rate), rate);
       if (progress >= 1) {
         if (step === last || pauses.checked) stop();
         else { goTo(step + 1); playing = !waitsForThrow(); }
@@ -210,9 +220,13 @@
         const speed = via && end ? 0.5 : 2; // Steps per second
         held = null;
         if (!end) look = LOOK;
+        else { // let go so late that the landing is already due
+          const next = landings().find(at => at >= progress);
+          if (progress >= next - sound.lead * speed) land(next);
+        }
         animate(function settle(now) {
           const passed = sinceLast(now) * speed;
-          moveTo(end ? Math.min(1, progress + passed) : Math.max(0, progress - passed));
+          moveTo(end ? Math.min(1, progress + passed) : Math.max(0, progress - passed), end ? speed : 0);
           paint();
           if (progress !== end || swing) frame = requestAnimationFrame(settle);
         });
@@ -244,12 +258,14 @@
     play.onclick = toggle;
     showAgain.onclick = () => {
       pressedPlay = true;
+      sound.hush();
       goTo(step, spin); // the Learner may have turned it to match their own sheet
       pace = SLOW;
       start();
       paint();
     };
     segments.forEach((s, i) => s.onclick = () => {
+      sound.hush();
       goTo(i); ready = false;
       if (waitsForThrow() || !pressedPlay) stop(); // stop, as a Fold let go of may still be finishing
       else start();
