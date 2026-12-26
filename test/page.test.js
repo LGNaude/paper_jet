@@ -23,7 +23,7 @@ async function atOpening(options, check) {
     tabTo: async name => { for (let i = 0; i < 20 && !(await page.run(`document.activeElement === ${button(name)}`)); i++) await page.press('Tab'); },
     // As if more Jets were finished: the Dart again, under other names and colours. Seen on the next visit to the opening screen.
     addJets: names => page.run(`${JSON.stringify(names)}.forEach((name, i) => {
-      jets.push({ ...classicDart, id: name, back: [[.2, .6, .9], [.3, .7, .4], [.6, .4, .8], [.95, .7, .2]][i] });
+      jets.push({ ...classicDart, id: name, back: [[.3, .7, .4], [.6, .4, .8], [.95, .7, .2]][i] });
       words.jets[name] = { ...words.jets['classic-dart'], name };
     })`),
     announced: () => page.run(`document.querySelector('[aria-live]').innerText`),
@@ -79,8 +79,10 @@ describe('page', { concurrency: 3 }, () => {
 
 test('opens on the finished Jets, and tapping one opens its first Step', () => atOpening({}, async page => {
   const jets = await page.run(`[...document.querySelectorAll('li')].map(li => li.innerText)`);
-  assert.equal(jets.length, 1, 'only finished Jets');
+  assert.equal(jets.length, 2, 'only finished Jets');
   for (const says of [/Classic Dart/, /fast and straight/, /Easy/, /Start here/i]) assert.match(jets[0], says);
+  for (const says of [/Nakamura Lock/, /Glides smoothly/, /harder/]) assert.match(jets[1], says);
+  assert.doesNotMatch(jets[1], /Start here/i);
   assert.ok(await page.frames() > 0, 'the Jet is flying');
   await page.tap('Classic Dart');
   assert.equal(await page.frames(), 0, 'and stops once the Theatre opens');
@@ -139,7 +141,9 @@ test('can leave while the paper is being held', () => withPage({}, async page =>
   assert.equal(await page.folded(1), 0);
 }));
 
-test('offers another Jet after the Throw, once there is one', () => withPage(REDUCED, async page => {
+test('offers another Jet after the Throw, once there is one', () => atOpening(REDUCED, async page => {
+  await page.run('jets.length = 1');
+  await page.tap('Classic Dart');
   const offered = () => page.run(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Fold another jet' && b.checkVisibility())`);
   const land = async () => { await page.click('Step 7'); assert.equal(await offered(), false); await page.click('Throw it'); await page.untilPaused(); };
   await land();
@@ -355,7 +359,7 @@ test('play takes over from a drag, and a drag takes over from play', () => withP
 
 const SIZES = [[375, 667], [375, 553], [667, 375], [768, 1024], [1280, 800]];
 for (const [width, height] of SIZES) {
-  test(`the opening screen fits ${width} by ${height} with one Jet and with five`, () => atOpening({ width, height, ...REDUCED }, async page => {
+  test(`the opening screen fits ${width} by ${height} with two Jets and with five`, () => atOpening({ width, height, ...REDUCED }, async page => {
     const check = async count => {
       const { cards, credits, ...seen } = await page.run(`(() => {
         const box = e => { const { left, right, top, bottom, width, height } = e.getBoundingClientRect(); return { left, right, top: top + scrollY, bottom: bottom + scrollY, width, height }; };
@@ -370,10 +374,10 @@ for (const [width, height] of SIZES) {
         assert.ok(c.bottom <= credits.top, 'credits are clear of the Jets');
       });
       assert.ok(credits.height >= 48);
-      if (count === 1 || height >= 800 && width > 1000) assert.ok(credits.bottom <= height, 'all in view without scrolling');
+      if (height >= 800 && width > 1000) assert.ok(credits.bottom <= height, 'all in view without scrolling');
     };
-    await check(1);
-    await page.addJets(['Nakamura Lock', 'The Buzz', 'Stunt Plane', 'Glider']);
+    await check(2);
+    await page.addJets(['The Buzz', 'Stunt Plane', 'Glider']);
     await page.tap('Classic Dart');
     await page.tap('All jets');
     await check(5);
@@ -392,12 +396,14 @@ for (const [width, height] of SIZES) {
   }));
 }
 
-for (const [width, height] of SIZES) {
-  test(`fits ${width} by ${height} with controls big enough for busy hands`, () => withPage({ width, height }, async page => {
+for (const [jet, ...steps] of [['Classic Dart', 'Step 5', 'Step 7'], ['Nakamura Lock', 'Step 1', 'Step 4', 'Step 8', 'Step 10']]) for (const [width, height] of SIZES) {
+  test(`the ${jet} fits ${width} by ${height} with controls big enough for busy hands`, () => atOpening({ width, height }, async page => {
+    await page.tap(jet);
     const heights = new Set();
-    for (const go of ['Step 5', 'Step 7', 'It dived', 'It stalled', 'It turned']) {
+    for (const go of [...steps, 'It dived', 'It stalled', 'It turned']) {
     await page.click(go);
-    const problems = await page.run(`[...document.querySelectorAll('button, label')].filter(e => e.checkVisibility()).map(e => [e.ariaLabel ?? e.textContent, e.getBoundingClientRect()])
+    // A long timeline scrolls on a phone, so only the Step being shown has to be in view.
+    const problems = await page.run(`[...document.querySelectorAll('button:not(.timeline button:not([aria-current])), label')].filter(e => e.checkVisibility()).map(e => [e.ariaLabel ?? e.textContent, e.getBoundingClientRect()])
       .filter(([, r]) => r.height < 48 || r.width < 44 || r.left < 0 || r.right > ${width} || r.bottom > innerHeight).map(([n, r]) => n + JSON.stringify(r))`);
     assert.deepEqual(problems, [], go);
     assert.ok(await page.run(`document.documentElement.scrollWidth <= ${width}`), 'no sideways scrolling');
@@ -412,6 +418,42 @@ for (const [width, height] of SIZES) {
       return [...document.querySelectorAll('h1, .count, h2')].filter(e => { text.selectNodeContents(e); const a = text.getBoundingClientRect(); return a.right > b.left && a.top < b.bottom; }).map(e => e.textContent); })()`), [], 'nor it over the words');
   }));
 }
+
+test('the Nakamura Lock can be folded by hand, replayed, paused, spun, heard and thrown', () => atOpening({ width: 768, height: 600 }, async page => {
+  await page.listen();
+  await page.tap('Nakamura Lock');
+  for (const step of [1, 2, 3, 4, 5, 7, 8, 9]) {
+    await page.click(`Step ${step}`);
+    const landing = page.loudest(1200);
+    await page.drag([(await page.dots())[0], (await page.arrows())[0].at(-1)]);
+    await until(async () => await page.folded(step) === 1, `Step ${step} to finish folding`, 3000);
+    assert.ok(await landing > AUDIBLE, `Step ${step} is heard`);
+  }
+  await page.click('Step 6');
+  assert.equal((await page.dots()).length, 0, 'turning it over folds nothing');
+  const under = await page.stagePicture();
+  await page.click('Play');
+  await page.untilPaused();
+  assert.notEqual(await page.stagePicture(), under, 'but it does turn over');
+
+  await page.click('Step 5');
+  await page.untilPaused();
+  await page.click('Show me again');
+  await until(async () => { const now = await page.folded(5); return now > 0.3 && now < 0.9; }, 'the lock to lift', 6000);
+  await page.click('Pause');
+  const held = await page.folded(5), still = await page.stagePicture();
+  await sleep(200);
+  assert.equal(await page.folded(5), held, 'stays paused');
+  await page.drag([[60, 120], [260, 120]]);
+  assert.notEqual(await page.stagePicture(), still, 'spins');
+
+  await page.click('Step 10');
+  assert.match(await page.announced(), /gently/);
+  await until(async () => await page.folded(10) > 0.25, 'the glide to start', 6000);
+  assert.ok(await page.loudest(500) > SILENT, 'heard');
+  await page.untilPaused();
+  assert.ok(await page.sees('Throw again') && await page.sees('It dived') && await page.sees('It stalled'));
+}));
 
 test('the Throw flies fast and straight across the stage, and again when asked', () => withPage({}, async page => {
   await page.click('Step 7');

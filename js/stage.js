@@ -2,18 +2,22 @@
 {
   const DEPTH = 400; // millimetres drawn in front of and behind the point the camera looks at
   const WHITE = [0.98, 0.98, 0.96];
-  const VERTEX = `attribute vec3 place, facing; uniform vec3 scale; varying vec3 normal;
+  // Edges and creases are drawn as part of the paper they are on, so a layer on top hides them. inside: how far, in
+  // millimetres, a point is from each side of its triangle that has a line along it; FAR from the others.
+  const FAR = 1e4;
+  const VERTEX = `attribute vec3 place, facing, sides; uniform vec3 scale; varying vec3 normal, inside;
     void main() {
-      normal = facing;
+      normal = facing; inside = sides;
       float away = scale.z - place.z, near = scale.z - ${DEPTH}., far = scale.z + ${DEPTH}.;
       gl_Position = vec4(place.xy * scale.xy, ((far + near) * away - 2. * far * near) / (far - near), away);
     }`;
-  const FRAGMENT = `precision mediump float; varying vec3 normal; uniform vec3 front, back; uniform vec4 line;
+  const FRAGMENT = `precision highp float; varying vec3 normal, inside; uniform vec3 front, back; uniform float line;
     void main() {
-      if (line.a > 0.) { gl_FragColor = line; return; }
       vec3 n = normalize(gl_FrontFacing ? normal : -normal);
       float light = .66 + .36 * max(0., dot(n, normalize(vec3(-.35, .6, .75))));
-      gl_FragColor = vec4((gl_FrontFacing ? front : back) * light, 1.);
+      float near = min(inside.x, min(inside.y, inside.z));
+      vec3 paper = (gl_FrontFacing ? front : back) * light;
+      gl_FragColor = vec4(mix(paper, vec3(.06, .13, .2), .45 * (1. - smoothstep(.4 * line, 1.2 * line, near))), 1.);
     }`;
 
   function program(gl) {
@@ -24,13 +28,11 @@
     }
     gl.linkProgram(p); gl.useProgram(p);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    ['place', 'facing'].forEach((name, i) => {
+    ['place', 'facing', 'sides'].forEach((name, i) => {
       const at = gl.getAttribLocation(p, name);
-      gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 3, gl.FLOAT, false, 24, i * 12);
+      gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 3, gl.FLOAT, false, 36, i * 12);
     });
-    gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.polygonOffset(1, 1); // lets crease lines sit on the paper without flickering
+    gl.enable(gl.DEPTH_TEST);
     return Object.fromEntries(['scale', 'front', 'back', 'line'].map(n => [n, gl.getUniformLocation(p, n)]));
   }
 
@@ -70,29 +72,34 @@
       const distance = Math.max(1000, camera.fit * 1.6), zoom = distance * Math.min(width, height) / camera.fit;
       const yaw = camera.yaw * Math.PI / 180, pitch = camera.pitch * Math.PI / 180;
       const [cy, sy, cp, sp] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];
+      const roll = (camera.roll ?? 0) * Math.PI / 180, cr = Math.cos(roll), sr = Math.sin(roll);
       const view = p => {
-        const [x, y, z] = p.map((v, i) => v - camera.at[i]), across = x * cy - y * sy, along = x * sy + y * cy;
+        const rolled = [p[0] * cr + p[2] * sr, p[1], p[2] * cr - p[0] * sr];
+        const [x, y, z] = rolled.map((v, i) => v - camera.at[i]), across = x * cy - y * sy, along = x * sy + y * cy;
         return [across, along * cp + z * sp, z * cp - along * sp];
       };
 
-      const paper = [], creases = [];
-      for (const { at } of moment.faces) {
-        const P = at.map(view), n = normalOf(P);
-        for (let i = 1; i < P.length - 1; i++) for (const p of [P[0], P[i], P[i + 1]]) paper.push(...p, ...n);
+      const paper = [];
+      for (const { at, lines } of moment.faces) {
+        const P = at.map(view), n = normalOf(P), size = Math.hypot(...n), end = P.length - 1;
+        for (let i = 1; i < end; i++) {
+          const corners = [P[0], P[i], P[i + 1]], area = Math.hypot(...normalOf(corners));
+          // For each corner, the side facing it, and whether a line runs there: cuts across the face have none.
+          const lined = [lines[i], i + 1 === end && lines[end], i === 1 && lines[0]];
+          corners.forEach((p, c) => {
+            const facing = [corners[(c + 1) % 3], corners[(c + 2) % 3]], height = area / Math.hypot(...facing[0].map((v, k) => v - facing[1][k]));
+            paper.push(...p, ...n.map(v => v / size), ...[0, 1, 2].map(s => !lined[s] ? FAR : s === c ? height : 0));
+          });
+        }
       }
-      for (const { at } of moment.creases) for (const p of at) creases.push(...view(p), 0, 0, 1);
 
-      const send = (numbers, mode) => {
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(numbers), gl.DYNAMIC_DRAW);
-        gl.drawArrays(mode, 0, numbers.length / 6);
-      };
       gl.viewport(0, 0, w, h);
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.uniform3f(uniforms.scale, 2 * zoom / width, 2 * zoom / height, distance);
       gl.uniform3fv(uniforms.front, WHITE); gl.uniform3fv(uniforms.back, back);
-      gl.uniform4f(uniforms.line, 0, 0, 0, 0);
-      gl.enable(gl.POLYGON_OFFSET_FILL); send(paper, gl.TRIANGLES); gl.disable(gl.POLYGON_OFFSET_FILL);
-      gl.uniform4f(uniforms.line, 0.1, 0.2, 0.3, 0.35); send(creases, gl.LINES);
+      gl.uniform1f(uniforms.line, distance / zoom / ratio * Math.max(1, ratio * 0.8)); // about a pixel, in millimetres
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(paper), gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, paper.length / 9);
 
       draw.project = p => {
         const [x, y, z] = view(p), k = zoom / (distance - z);

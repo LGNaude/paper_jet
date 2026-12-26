@@ -13,13 +13,14 @@
 <script src="js/words.js"></script>
 <script src="js/fold-model.js"></script>
 <script src="js/jets/classic-dart.js"></script>
+<script src="js/jets/nakamura-lock.js"></script>
 <script src="js/stage.js"></script>
 <script src="js/hands.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/theatre.js"></script>
 <script src="js/opening.js"></script>
 <script>
-  const jets = [classicDart]; // finished Jets only, in the order shown; the first is marked "start here"
+  const jets = [classicDart, nakamuraLock]; // finished Jets only, in the order shown; the first is marked "start here"
   opening(document.querySelector('main'), jets);
 </script>
 </body>

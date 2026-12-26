@@ -27,6 +27,8 @@ fold each wing down to the bottom edge of the body.
 top corners to centre, meeting above the tip crease; fold the tip up over them (the lock); fold in half with the
 tip outside; wings down.
 
+The measured version is below.
+
 **Glider** and **Stunt Plane**: see the measured versions below. They replace the first versions from KiwiCo, which gave
 almost no measurements.
 
@@ -74,8 +76,37 @@ Where the numbers come from:
 - Fold direction: **sources disagree.** Blackburn's slide puts the rolled nose outside and underneath; the pattern site
   puts it on top. We follow Blackburn.
 
+## Nakamura Lock, measured (A4, portrait)
+
+Source: the Exploratorium page above, read again on 2026-12-26. It gives the order of the folds and one size: about 1 in of
+the tip makes the lock. It does not say how far the tip comes down, where the second corners meet or where the wings
+fold. **Those numbers are ours**, worked out by calculation and not yet folded on real paper.
+
+1. Fold in half lengthwise, unfold.
+2. Fold the top corners to the centre line. The flaps end 19.2 cm above the bottom edge.
+3. Fold the pointed top down along a line 1 cm below the flaps (18.2 cm up). The tip lands 6.7 cm above the bottom edge.
+4. Fold the new top corners in to meet on the centre line 3 cm above the tip (9.7 cm up). The nose is left 3.6 cm wide.
+5. Fold the tip up over them: the crease is 2.4 cm from the tip (9.1 cm up). This is the lock.
+6. Turn over and fold in half, so that the lock is on the outside.
+7. Fold each wing down, crease 2.5 cm from the centre line, then open them out.
+
+Where the numbers come from:
+
+- 1 cm below the flaps: folding there, not at the flaps' edge, brings every layer of the flaps down with the tip, and it
+  is easy to measure. Folding lower puts more weight in front.
+- 3 cm above the tip: leaves enough tip for a lock of about 1 in. The longest lock whose crease clears the corners is
+  2.4 to 2.5 cm, so we use 2.4 cm. The source creases the lock before folding the corners in. We leave that out, as the
+  corners' edges show where to fold.
+- 2.5 cm wings: the lock is 2.4 cm to each side of the centre line, so the wing crease just misses it. Fold'N Fly's
+  Lock-Bottom, a similar jet, also has a body about 1 in tall.
+- Balance (calculated, flat paper): the weight sits about 3% of the wing's depth ahead of the point a quarter of the way
+  back, where the lift acts. That is only just nose-heavy, so it may need the back of the wings bent up a little.
+
+Trimming, from the source: if it dives, bend the back of the wings up; if it climbs and drops, bend them down. Small bends.
+
 ## Test-fold checklist
 
+- Nakamura Lock: does the lock hold, and does it glide from a gentle push? If it stalls, move the tip fold lower.
 - Stunt Plane: does it loop with the back edges bent up?
 - Glider: is it nose-heavy enough at eight 2 cm strips on A4? If it stalls, add a strip or widen them; if it dives, curve
   the back edge up more.

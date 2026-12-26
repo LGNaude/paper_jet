@@ -8,17 +8,20 @@
   const DONE = 0.7; // let go of the paper further on than this and the Fold finishes itself; before it, it falls back open
   const mix = (a, b, t) => a + (b - a) * t;
 
-  const mixCamera = (from, to, k) => ({ yaw: mix(from.yaw, to.yaw, k), pitch: mix(from.pitch, to.pitch, k), fit: mix(from.fit, to.fit, k), at: from.at.map((v, i) => mix(v, to.at[i], k)) });
-  const PACES = { speeding: t => t * t, slowing: t => t * (2 - t) };
+  const mixCamera = (from, to, k) => ({ yaw: mix(from.yaw, to.yaw, k), pitch: mix(from.pitch, to.pitch, k), roll: mix(from.roll ?? 0, to.roll ?? 0, k), fit: mix(from.fit, to.fit, k), at: from.at.map((v, i) => mix(v, to.at[i], k)) });
+  const PACES = { speeding: t => t * t, slowing: t => t * (2 - t), gliding: t => t };
 
-  // How far forward a thrown Jet has flown.
-  function forwardAt(flight, progress) {
-    let from = { at: 0, forward: 0 };
-    for (const to of flight) {
-      if (progress <= to.at) return mix(from.forward, to.forward, PACES[to.pace]((progress - from.at) / (to.at - from.at)));
-      from = to;
+  // How far forward and up a thrown Jet has flown.
+  function flownAt(flight, progress) {
+    let from = { at: 0, forward: 0, up: 0 };
+    for (const { at, forward, up = 0, pace } of flight) {
+      if (progress <= at) {
+        const t = (progress - from.at) / (at - from.at);
+        return { forward: mix(from.forward, forward, PACES[pace](t)), up: mix(from.up, up, t * t * (3 - 2 * t)) };
+      }
+      from = { at, forward, up };
     }
-    return from.forward;
+    return from;
   }
 
   // The camera settles before the Fold finishes, so the end of each Fold is seen from a still angle.
@@ -26,7 +29,10 @@
     const from = step ? jet.steps[step - 1].camera : jet.startCamera, { camera: to, flight } = jet.steps[step];
     const t = settled ? 1 : Math.min(1, flight ? progress / flight[0].at : progress * 1.6), k = t * t * (3 - 2 * t);
     const camera = mixCamera(from, to, k);
-    if (flight) camera.at[1] -= forwardAt(flight, progress); // looking further back is the same as the Jet flying forward
+    if (flight) { // looking further back is the same as the Jet flying forward, and lower the same as it rising
+      const { forward, up } = flownAt(flight, progress);
+      camera.at[1] -= forward; camera.at[2] -= up;
+    }
     return camera;
   };
 
@@ -82,7 +88,7 @@
     // again: this is a repeat Throw, so the camera is already in place.
     // ready: before the first Step, saying which paper to use. pressedPlay: until then, nothing moves.
     // moved: when the paper last did.
-    let moved = 0, step = 0, progress = 0, playing = false, ready = true, pressedPlay = false, look = LOOK, tip = null, again = false, frame, before, captioned;
+    let moved = 0, step = 0, progress = 0, playing = false, ready = true, pressedPlay = false, look = LOOK, tip = null, again = false, frame, before, captioned, shown;
 
     // pace: 1, or SLOW while showing a Step again. held: while the Learner has hold of the paper, the stretch of the
     // Step they can fold, as progress. spin: how far they have spun it, in degrees. The camera swings from where it was
@@ -120,6 +126,11 @@
         s.querySelector('b').style.width = `${(i < step ? 1 : i > step ? 0 : progress) * 100}%`;
         if (i === step && !ready) s.setAttribute('aria-current', 'step'); else s.removeAttribute('aria-current');
       });
+      if (shown !== step) { // on a phone a long timeline scrolls, so keep this Step in view
+        shown = step;
+        const line = $('.timeline'), at = segments[step];
+        line.scrollTo({ left: at.offsetLeft - line.offsetLeft - (line.clientWidth - at.offsetWidth) / 2 });
+      }
       showAgain.disabled = ready;
       showAgain.hidden = step === last; // "Throw again" does it there
       $('.another').hidden = !another || step !== last || progress < 1;
@@ -144,7 +155,7 @@
     // rate: progress a second, to start the sound of a Fold just ahead of its landing; none while the paper is held.
     function moveTo(there, rate = 0) {
       const now = performance.now(), passed = Math.min(0.05, Math.max(0.008, (now - moved) / 1000)), { flight } = jet.steps[step];
-      if (flight) sound.whoosh(Math.max(0, forwardAt(flight, there) - forwardAt(flight, progress)) / passed); // not while drawn back
+      if (flight) sound.whoosh(Math.max(0, flownAt(flight, there).forward - flownAt(flight, progress).forward) / passed); // not while drawn back
       else {
         for (const at of rate ? landings() : []) {
           const cue = at - sound.lead * rate;

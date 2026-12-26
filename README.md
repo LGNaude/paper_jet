@@ -1,6 +1,6 @@
 # Paper Jet
 
-A web page that teaches someone to fold paper jets from a single sheet of A4. So far: the Classic Dart.
+A web page that teaches someone to fold paper jets from a single sheet of A4. So far: the Classic Dart and the Nakamura Lock.
 
 Open `index.html` in a browser. There is nothing to install or build, and it works without internet.
 

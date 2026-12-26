@@ -11,13 +11,16 @@
 
     // Every Fold happens on both halves of the sheet. Listed in turning order, not folding order: the wings are folded
     // after the body is closed, but must be turned before it.
-    //   crease:  two points on the right half; the part outside the crease moves
+    //   crease:  two points on the right half; the part outside the crease moves. For a crease straight across, the part
+    //            below it moves if the points run outwards from the centre line, the part above it if they run inwards
     //   height:  where the hinge sits, so that layers of paper stack instead of sharing a plane
     //   towards: 1 folds towards the Learner, -1 away
+    //   late:    made after the Folds listed below it, so their creases run where they do with this one still open
+    //   only:    another Fold; just the layers which that one moved are turned (left out: every layer)
     folds: {
       corner: { crease: [NOSE, edgeAt(45)], height: 0.05, towards: 1 },
       edge: { crease: [NOSE, edgeAt(22.5)], height: 0.15, towards: 1 },
-      wing: { crease: [NOSE, edgeAt(11.25)], height: -0.05, towards: -1 },
+      wing: { crease: [NOSE, edgeAt(11.25)], height: -0.05, towards: -1, late: true },
       half: { crease: [NOSE, [0, 0]], height: 0.35, towards: 1 },
     },
 
@@ -26,12 +29,14 @@
     // angles:  degrees each Fold has turned by the end of the Step; Folds not named stay as they were
     // via:     a pose to pass through on the way
     // crease:  the Fold whose dashed line is shown
-    // grab:   the point of the sheet to take hold of; the arrow shows its journey
+    // grab:    the point of the sheet to take hold of; the arrow shows its journey
     // sides:   which halves show guides: 1 right, -1 left
-    // flight:  the Throw only: how far forward the Jet has flown, in millimetres, by each share of the Step; the same
-    //          share twice is a jump, made out of sight. The camera has turned by the first of them
+    // flight:  the Throw only: how far forward the Jet has flown and how far up (none if left out), in millimetres, by
+    //          each share of the Step; the same share twice is a jump, made out of sight. The camera has turned by the
+    //          first of them
     // trim:    the Throw only: which Trim tips suit this Jet, by their names in js/words.js
-    // camera:  yaw and pitch in degrees, the point looked at, and the width in millimetres that fits the stage
+    // camera:  yaw and pitch in degrees, the point looked at, and the width in millimetres that fits the stage.
+    //          roll: how far the Jet is turned about its own length first; 180 is upside down
     steps: [
       { angles: { half: 0 }, via: { at: 0.55, angles: { half: 84 } }, seconds: 3.2,
         crease: 'half', grab: [105, 0], sides: [1], camera: { yaw: 14, pitch: 46, at: [0, 148, 20], fit: 390 } },
