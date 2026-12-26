@@ -32,6 +32,16 @@ async function atOpening(options, check) {
     dots: () => page.run(`[...document.querySelectorAll('.stage circle')].map(c => { const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })`),
     arrows: () => page.run(`(() => { const { x, y } = document.querySelector('.stage').getBoundingClientRect();
       return [...document.querySelectorAll('.arrow:not(.under)')].map(a => [...a.points].map(p => [p.x + x, p.y + y])); })()`),
+    // How many frames of animation are asked for in five frames' time.
+    frames: () => page.run(`(async () => {
+      const ask = window.requestAnimationFrame; let asked = 0;
+      window.requestAnimationFrame = f => { asked++; return ask(f); };
+      for (let i = 0; i < 5; i++) await new Promise(ask);
+      window.requestAnimationFrame = ask;
+      return asked;
+    })()`),
+    // The stage alone. The browser does not always draw the page's background exactly the same way twice.
+    stagePicture: async () => page.screenshot(await page.run(`(() => { const { x, y, width, height } = document.querySelector('.stage').getBoundingClientRect(); return { x, y, width, height, scale: 1 }; })()`)),
     folded: step => page.run(`parseFloat(document.querySelectorAll('.timeline b')[${step - 1}].style.width) / 100`),
   };
   try {
@@ -53,7 +63,9 @@ test('opens on the finished Jets, and tapping one opens its first Step', () => a
   const jets = await page.run(`[...document.querySelectorAll('li')].map(li => li.innerText)`);
   assert.equal(jets.length, 1, 'only finished Jets');
   for (const says of [/Classic Dart/, /fast and straight/, /Easy/, /Start here/i]) assert.match(jets[0], says);
+  assert.ok(await page.frames() > 0, 'the Jet is flying');
   await page.tap('Classic Dart');
+  assert.equal(await page.frames(), 0, 'and stops once the Theatre opens');
   assert.match(await page.announced(), /A4/);
   assert.ok(await page.sees('Step 7'));
   await page.tap('Play');
@@ -89,14 +101,7 @@ test('goes in, out and in again from the keyboard, leaving nothing running behin
     assert.equal(await page.run(`document.title`), 'Paper Jets');
     assert.equal(await page.run(`old.isContextLost()`), true, 'gives its drawing context back');
     await page.press(' ', 'Space');
-    const frames = await page.run(`(async () => {
-      const ask = window.requestAnimationFrame; let asked = 0;
-      window.requestAnimationFrame = f => { asked++; return ask(f); };
-      for (let i = 0; i < 5; i++) await new Promise(ask);
-      window.requestAnimationFrame = ask;
-      return asked;
-    })()`);
-    assert.equal(frames, 0, 'nothing is still being animated');
+    assert.equal(await page.frames(), 0, 'nothing is still being animated');
     await page.run(`window.old = document.querySelector('canvas').getContext('webgl')`);
     await page.tabTo('Classic Dart');
   }
@@ -175,13 +180,8 @@ test('the space bar plays and pauses, however fast it is pressed', () => withPag
   assert.ok(await page.sees('Pause'));
   await page.press(' ', 'Space');
   assert.ok(await page.sees('Play'));
-  const loops = await page.run(`(async () => {
-    const ask = window.requestAnimationFrame; let asked = 0;
-    for (let i = 0; i < 9; i++) document.querySelector('.play').click();
-    window.requestAnimationFrame = f => { asked++; return ask(f); };
-    for (let i = 0; i < 5; i++) await new Promise(ask);
-    return asked / 5;
-  })()`);
+  await page.run(`for (let i = 0; i < 9; i++) document.querySelector('.play').click()`);
+  const loops = await page.frames() / 5;
   assert.ok(loops <= 1.2, `${loops} animations are running at once`);
 }));
 
@@ -425,17 +425,17 @@ test('the Throw flies fast and straight across the stage, and again when asked',
 test('the view stays put while the Dart flies, and can be spun once it has landed', () => withPage({}, async page => {
   await page.click('Step 7');
   assert.ok(!(await page.run(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Show me again').checkVisibility()`)), '"Throw again" does it here');
-  const before = await page.screenshot();
+  const before = await page.stagePicture();
   await page.drag([[60, 120], [260, 120]]);
-  assert.equal(await page.screenshot(), before);
+  assert.equal(await page.stagePicture(), before);
   await page.click('Throw it');
   await page.untilPaused();
-  const landed = await page.screenshot();
+  const landed = await page.stagePicture();
   await page.drag([[60, 120], [260, 120]]);
-  assert.notEqual(await page.screenshot(), landed);
+  assert.notEqual(await page.stagePicture(), landed);
   await page.click('Throw again');
   await page.untilPaused();
-  assert.equal(await page.screenshot(), landed, 'back to the good angle');
+  assert.equal(await page.stagePicture(), landed, 'back to the good angle');
 }));
 
 test('Trim tips say how to fix a Dart that dives, stalls or turns', () => withPage({}, async page => {

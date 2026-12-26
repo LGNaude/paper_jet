@@ -20,7 +20,8 @@ Add a file name to run one of them. If the browser is not found, set `CHROME_PAT
 ## Where things are
 
 - `js/words.js`: every word on the page
-- `js/jets/`: each Jet as data. To show a finished one, add its script and its name to the list in `index.html`
+- `js/jets/`: each Jet as data. To show a finished one, add its script and its name to the list in `index.html`,
+  and its words to `js/words.js`
 - `js/fold-model.js`: works out where the paper is
 - `js/stage.js`: draws it
 - `js/hands.js`: dragging the paper, to fold it or to spin it
