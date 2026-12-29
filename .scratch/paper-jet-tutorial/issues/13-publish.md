@@ -2,7 +2,7 @@
 
 Spec: `.scratch/paper-jet-tutorial/spec.md`, which left open where to publish.
 
-**What to build:** The page is live at https://fold.lagena.co.za, and the Fold tile on https://lagena.co.za/lab/ opens it.
+**What to build:** The page is live at https://fold.lagena.co.za, and the Fold tile on https://www.lagena.co.za/lab/ opens it.
 
 **Blocked by:** nothing. It can go live with the Jets that are finished, as unfinished ones are not shown.
 
