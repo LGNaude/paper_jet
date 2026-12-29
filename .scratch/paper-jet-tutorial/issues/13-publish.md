@@ -16,7 +16,7 @@ Spec: `.scratch/paper-jet-tutorial/spec.md`, which left open where to publish.
 - [ ] Its token (Overview > Manage deployment token) is saved in this repo under Settings > Secrets and variables > Actions, as
       `AZURE_STATIC_WEB_APPS_API_TOKEN`
 - [ ] The Publish workflow is run by hand, and the page works at the `azurestaticapps.net` address Azure gave it
-- [ ] In the DNS for lagena.co.za, a CNAME record: host `fold`, value that `azurestaticapps.net` address without `https://`
+- [ ] In the DNS for lagena.co.za (GoDaddy), a CNAME record: host `fold`, value that `azurestaticapps.net` address without `https://`
 - [ ] In the Static Web App, Custom domains > Add > Custom domain on other DNS: `fold.lagena.co.za`, type CNAME
 - [ ] https://fold.lagena.co.za opens the page, with a padlock
 - [ ] Last, the Fold tile links to it and no longer says "Coming soon". That is in the `lagena_web` repo, `src/pages/lab.astro`
