@@ -19,7 +19,7 @@ Add a file name to run one of them. If the browser is not found, set `CHROME_PAT
 
 ## Where things are
 
-- `js/words.js`: every word on the page
+- `js/words.js`: every word on the page, apart from the few in `index.html` for search results and shared links
 - `js/jets/`: each Jet as data. To show a finished one, add its script and its name to the list in `index.html`,
   and its words to `js/words.js`
 - `js/fold-model.js`: works out where the paper is
@@ -28,3 +28,12 @@ Add a file name to run one of them. If the browser is not found, set `CHROME_PAT
 - `js/sound.js`: makes the paper sounds and the whoosh
 - `js/opening.js`: the opening screen, where a Jet is chosen
 - `js/theatre.js`: play, pause, replay, timeline, captions, sound on and off, the Throw and Trim tips
+- `images/`: the icon, and the picture shown when someone shares a link
+
+## Publishing
+
+The page goes to https://fold.lagena.co.za, on the Azure Static Web Apps free plan. Every change to it on `main` publishes it
+again (`.github/workflows/publish.yml`), or start the Publish workflow by hand on GitHub. Notes, tickets and tests are left out,
+so a new file or folder that the page needs must be added to that workflow. `staticwebapp.config.json` holds the hosting settings.
+
+Setting it up the first time: `.scratch/paper-jet-tutorial/issues/13-publish.md`.

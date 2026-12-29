@@ -1,5 +1,5 @@
-// Every word the Learner sees or hears, for a reader of about 8. Translate this file and nothing else
-// (and set lang in index.html).
+// Every word the Learner sees or hears, for a reader of about 8. Translate this file, and in index.html
+// the lang, the title, the descriptions and the line for browsers without JavaScript.
 globalThis.words = {
   title: 'Paper Jets',
   pickAJet: 'Pick a jet to fold',
